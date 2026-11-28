@@ -32,4 +32,3 @@ function container() { return {innerHTML:'',addEventListener(){},querySelectorAl
   assert(el.innerHTML.includes('Oversigten er ufuldstændig'));assert(!el.innerHTML.includes('DIRECT_PERMISSION'));assert(!el.innerHTML.includes('SECRET'));
   console.log('Statistics diagnostics PASS');
 })().catch(error=>{console.error(error);process.exitCode=1;});
-
