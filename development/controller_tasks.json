@@ -2604,7 +2604,7 @@
     "priority": 3,
     "status": "ready",
     "base_branch": "codex/architecture-reset-20261126",
-    "base_sha": "73c0b5519071269c38abd7726cad0bbf9d88721d",
+    "base_sha": "76d8c13af4162f7c4fb2dd573e25431a625489e9",
     "dependencies": [],
     "paths": [
       "jobs.py",
