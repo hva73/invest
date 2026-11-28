@@ -3484,7 +3484,7 @@
     "priority": 3,
     "status": "ready",
     "base_branch": "codex/architecture-reset-20261126",
-    "base_sha": "e7f80b2fc235545cfe3ec1799711d758bb0467db",
+    "base_sha": "8a3436357bb8ba3f8f637bd9aba4e50abd16996e",
     "dependencies": [],
     "paths": [
       "static/market-ui.js",
