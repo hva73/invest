@@ -3384,7 +3384,7 @@
     "priority": 3,
     "status": "ready",
     "base_branch": "codex/architecture-reset-20261126",
-    "base_sha": "9ce3c2aab33edbf4bb35ab8d2bc925f3b8f8683d",
+    "base_sha": "73c0b5519071269c38abd7726cad0bbf9d88721d",
     "dependencies": [],
     "paths": [
       "position_reports.py",
