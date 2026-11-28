@@ -3184,7 +3184,7 @@
     "priority": 3,
     "status": "ready",
     "base_branch": "codex/architecture-reset-20261126",
-    "base_sha": "50b75706fa139e4c1d71129a2450fc6b97329f80",
+    "base_sha": "76d8c13af4162f7c4fb2dd573e25431a625489e9",
     "dependencies": [],
     "paths": [
       "portfolios.py",
