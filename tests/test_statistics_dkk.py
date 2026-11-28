@@ -93,3 +93,25 @@ class OrderEvidence(unittest.TestCase):
    self.assertEqual(result['sell_origin'],expected)
   sell=order('A','SELL','12');sell['asset']['id']='asset-1'
   self.assertEqual(project([sell],signal_order_sides={'ASELL':('SELL','asset-1')},order_origins=proof)['unresolved_sales'][0]['sell_origin'],'unknown')
+
+ def test_provenance_never_combines_conflicting_or_mixed_instrument_ids(self):
+  buy=order('A','BUY','10');sell=order('A','SELL','12')
+  def proof(side,aid):
+   return {'side':side,'asset_id':aid,'name':'A','currency':'USD','ticker':'A','origin':'own','evidence':'fixture'}
+  # Different verified identities must not be joined by matching display names.
+  evidence={'ABUY':proof('BUY','one'),'ASELL':proof('SELL','two')}
+  result=project([buy,sell],order_origins=evidence)
+  self.assertEqual(result['items'],[])
+  self.assertEqual(result['unresolved_sales'][0]['sell_origin'],'own')
+  # Explicit provider identity plus unknown identity cannot be guessed.
+  buy['asset']['id']='one'
+  result=project([buy,sell])
+  self.assertEqual(result['items'],[])
+  self.assertEqual(len(result['unresolved_sales']),1)
+  # Contradictory provider/order proof never supplies a computed result.
+  sell['asset']['id']='one'
+  result=project([buy,sell],order_origins={'ASELL':proof('SELL','two')})
+  self.assertEqual(result['items'],[])
+  self.assertEqual(result['unresolved_sales'][0]['sell_origin'],'unknown')
+  # Both explicit identities matching still calculate normally.
+  self.assertEqual(project([buy,sell],order_origins={'ASELL':proof('SELL','one')})['items'][0]['gross'],'4')

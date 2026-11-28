@@ -244,6 +244,7 @@ def _project(direct_orders, collection_orders=(), signal_order_sides=None, order
             if not (zero and row.get('status') in ('CANCELED','CANCELLED','EXPIRED','REJECTED')): taint(row, scope)
             return
         if record['identity_conflict']: taint(row, scope)
+        record['reported_asset_id'] = record['asset_id']
         if scope == 'direct':
             # Some list_orders responses omit the asset ID; when supplied, all
             # explicit IDs must agree. Never let a matching display name or
@@ -258,6 +259,10 @@ def _project(direct_orders, collection_orders=(), signal_order_sides=None, order
                                  and record['currency'] == proof['currency']
                                  and (not proof.get('ticker') or record['ticker'] == proof['ticker']))
                 compatible = not signal or (proof['origin'] == 'signal' and signal == (record['side'], proof['asset_id']))
+                # An exact order reference with contradictory instrument evidence
+                # must not contribute a seemingly reliable cost comparison.
+                if record['side'] == proof['side'] and not same_identity:
+                    taint(row, scope)
                 if same_identity and compatible and record['side'] == proof['side']:
                     record['asset_id'] = proof['asset_id']
                     record['origin'] = proof['origin']
@@ -283,11 +288,29 @@ def _project(direct_orders, collection_orders=(), signal_order_sides=None, order
     for collection_id, row in collection_orders:
         if isinstance(collection_id, str) and collection_id: add(row, 'collection:' + collection_id, 'filledAt')
         else: omitted += 1
+    # Provenance can enrich one order ID without enriching the other side.
+    # Keep the existing indicative direct-order comparison when BOTH sides
+    # lack provider IDs, but never combine contradictory proven identities.
+    # An explicit provider ID mixed with an unidentified order remains unsafe.
+    reported_ids = defaultdict(set)
+    effective_ids = defaultdict(set)
+    for key, row in seen.items():
+        instrument = (row['scope'], row['ticker'].strip().casefold())
+        reported_ids[instrument].add(row['reported_asset_id'])
+        if row['asset_id'] is not None:
+            effective_ids[instrument].add(row['asset_id'])
+    for instrument, ids in effective_ids.items():
+        if reported_ids[instrument] == {None} and len(ids) > 1:
+            unsafe_instruments.add(instrument)
     for key, row in seen.items():
         if key in ambiguous:
             omitted += 1
             continue
-        groups[(row['scope'], row['ticker'], row['name'], row['currency'], row['asset_id'])].append(row)
+        instrument = (row['scope'], row['ticker'].strip().casefold())
+        grouping_id = row['asset_id']
+        if row['scope'] == 'direct' and reported_ids[instrument] == {None} and len(effective_ids[instrument]) <= 1:
+            grouping_id = None
+        groups[(row['scope'], row['ticker'], row['name'], row['currency'], grouping_id)].append(row)
     results = []
     unresolved_sales = []
     identities = defaultdict(set)
@@ -310,7 +333,9 @@ def _project(direct_orders, collection_orders=(), signal_order_sides=None, order
         if scope in unsafe_scopes or (scope, rows[0]['ticker'].strip().casefold()) in unsafe_instruments:
             omitted += 1
             for sell in rows:
-                if sell['side']=='SELL' and not sell['identity_conflict']: unresolved(sell)
+                # The observed sale amount is still visible, without a cost
+                # result or attributed origin for conflicting explicit IDs.
+                if sell['side']=='SELL': unresolved(sell)
             continue
         rows.sort(key=lambda x: x['time'])
         if len({row['time'] for row in rows}) != len(rows):
