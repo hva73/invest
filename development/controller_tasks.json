@@ -3322,7 +3322,7 @@
     "generation": 47,
     "role": "data",
     "priority": 3,
-    "status": "ready",
+    "status": "done",
     "base_branch": "codex/architecture-reset-20261126",
     "base_sha": "8a3436357bb8ba3f8f637bd9aba4e50abd16996e",
     "dependencies": [],
