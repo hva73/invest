@@ -31,6 +31,58 @@ class Jobs(unittest.TestCase):
    jobs.enqueue(c,'ecb',1,'crash',0);c.execute("UPDATE jobs SET status='running',attempts=1,lease='old',lease_until=1")
   jobs.run_one(app.connect,self.payload,at=2)
   with app.connect() as c:self.assertEqual(c.execute('SELECT status FROM jobs').fetchone()[0],'done')
+ def test_status_searches_owner_history_for_latest_twenty_jobs(self):
+  own_ids=[]
+  with app.connect() as c:
+   owner=c.execute("INSERT INTO users(username,salt,hash) VALUES('other','test','test')").lastrowid
+   for i in range(25):
+    for uid in (owner,self.uid):
+     job=c.execute("""INSERT INTO jobs(kind,user_id,dedupe,status,available,created)
+                      VALUES('report',?,?,'done',0,0)""",(uid,f'history-{uid}-{i}'))
+     if uid==owner:
+      own_ids.append(job.lastrowid)
+
+  statements=[]
+  def traced_connect():
+   c=app.connect()
+   c.set_trace_callback(statements.append)
+   return c
+  rows=jobs.status(traced_connect,owner)['jobs']
+  self.assertEqual([row['id'] for row in rows],list(reversed(own_ids[-20:])))
+  query,=[sql for sql in statements if 'FROM jobs ' in sql]
+  with app.connect() as c:
+   plan='\n'.join(row['detail'] for row in c.execute('EXPLAIN QUERY PLAN '+query))
+  self.assertRegex(plan,r'SEARCH jobs USING INDEX jobs_user_id_id_desc \(user_id=\?\)')
+ def test_idle_preflight_searches_both_queue_indexes(self):
+  with app.connect() as c:
+   c.executemany("""INSERT INTO jobs(kind,user_id,dedupe,status,available,created)
+                    VALUES('report',1,?,'done',0,0)""",[(f'history-{i}',) for i in range(128)])
+   jobs.enqueue(c,'report',1,'future',20)
+   jobs.enqueue(c,'report',1,'occupied',0)
+   c.execute("UPDATE jobs SET status='running',attempts=1,lease='owner',lease_until=20 WHERE dedupe='occupied'")
+
+  statements=[]
+  def traced_connect():
+   c=app.connect()
+   c.set_trace_callback(statements.append)
+   return c
+  self.assertFalse(jobs.run_one(traced_connect,at=10))
+  preflight,=[sql for sql in statements if sql.lstrip().upper().startswith('SELECT')]
+  with app.connect() as c:
+   plan='\n'.join(row['detail'] for row in c.execute('EXPLAIN QUERY PLAN '+preflight))
+   for index,column in [('jobs_queued_available','available'),('jobs_running_lease_until','lease_until')]:
+    self.assertRegex(plan,rf'SEARCH jobs USING (?:COVERING )?INDEX {index} \({column}<\?\)')
+    self.assertEqual(c.execute("SELECT partial FROM pragma_index_list('jobs') WHERE name=?",(index,)).fetchone()[0],1)
+ def test_due_jobs_run_in_available_then_id_order(self):
+  with app.connect() as c:
+   for key,available in [('later',10),('first-tie',5),('second-tie',5),('future',11)]:
+    jobs.enqueue(c,'report',1,key,available)
+  for _ in range(3):
+   self.assertTrue(jobs.run_one(app.connect,at=10))
+  self.assertFalse(jobs.run_one(app.connect,at=10))
+  with app.connect() as c:
+   slots=[row['slot'] for row in c.execute('SELECT slot FROM reports ORDER BY id')]
+   self.assertEqual(slots,['first-tie','second-tie','later'])
  def test_idle_poll_with_another_writer(self):
   statements=[]
   def worker_connect():
@@ -84,6 +136,23 @@ class Jobs(unittest.TestCase):
    pid=c.execute("INSERT INTO portfolios(user_id,name,source,updated) VALUES(?,'Fixture','pluto',0)",(self.uid,)).lastrowid
    jobs.enqueue(c,'pluto_data',self.uid,'pluto-fixture',0,pid)
   return pid
+ def test_late_pluto_success_preserves_reclaimed_success(self):
+  pid=self.enqueue_pluto()
+  reclaimed={'observed':'2026-01-02T12:00:00+00:00','errors':[]}
+  delayed={'observed':'2026-01-02T12:01:00+00:00','errors':['positions: fixture']}
+  claims=[]
+  def delayed_read(connect,user_id,portfolio_id):
+   with patch('portfolio_data.read',return_value=reclaimed):
+    claims.append(jobs.run_one(connect,at=601))
+   return delayed
+  with patch('portfolio_data.read',side_effect=delayed_read):
+   self.assertTrue(jobs.run_one(app.connect,at=0))
+  self.assertEqual(claims,[True])
+  with app.connect() as c:
+   self.assertEqual(portfolio_data.snapshots(c,self.uid),{
+    str(pid):{'data':reclaimed,'last_error':None,'last_attempt':reclaimed['observed']}})
+   job=c.execute('SELECT status,attempts,result,lease,lease_until FROM jobs').fetchone()
+   self.assertEqual(tuple(job),('done',2,'Pluto-data hentet',None,None))
  def test_late_pluto_failure_preserves_reclaimed_success(self):
   pid=self.enqueue_pluto()
   fresh={'observed':'2026-01-02T12:00:00+00:00','errors':[]}
