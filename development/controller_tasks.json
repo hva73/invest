@@ -1930,7 +1930,7 @@
     "generation": 17,
     "role": "motor",
     "priority": 1,
-    "status": "ready",
+    "status": "done",
     "base_branch": "codex/architecture-reset-20261126",
     "base_sha": "7b86cfb8c545ca7846698ca6b71f93a616e89402",
     "dependencies": [],
