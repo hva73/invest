@@ -2,17 +2,24 @@
 window.EngineUI=(()=>{
  let api,esc,money,time,owner,editing,isAdmin,getState,sessionEpoch=()=>0,mode=false,generation=0,timer=null,data=null,candidates=[],portfolios=[],portfolioSnapshots={},batchCandidates=[],pending=null,activeFilter='all',showOwn=false,manualChoices=[];
  let interaction=0,dialogActivity=0,observer;
+ const dialogOpenVersions=new WeakMap();
  let latestSettingsRequest=0;
  function recordDialogs(records){
   for(const r of records){
-   if(r.type==='attributes'&&r.target.matches('dialog'))dialogActivity++;
+   if(r.type==='attributes'&&r.target.matches('dialog')){
+    dialogActivity++;
+    dialogOpenVersions.set(r.target,(dialogOpenVersions.get(r.target)||0)+1);
+   }
    else if(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches('dialog[open]')||n.querySelector('dialog[open]'))))dialogActivity++;
   }
  }
- function captureInteraction({begin=false,dialogBound=true}={}){
-  if(begin)interaction++;
+ function flushDialogRecords(){
   if(!observer){observer=new MutationObserver(recordDialogs);observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});}
   recordDialogs(observer.takeRecords());
+ }
+ function captureInteraction({begin=false,dialogBound=true}={}){
+  if(begin)interaction++;
+  flushDialogRecords();
   const epoch=sessionEpoch(),user=owner(),test=mode,version=interaction,activity=dialogActivity;
   return ()=>{recordDialogs(observer.takeRecords());return epoch===sessionEpoch()&&user===owner()&&test===mode&&version===interaction&&(!dialogBound||activity===dialogActivity);};
  }
@@ -81,7 +88,14 @@ window.EngineUI=(()=>{
   return candidate?.candidate?.company_name||'';
  }
  function openingLabel(next,status){if(next?.kind!=='REGULAR'||!next.expected_at)return '';const at=new Date(next.expected_at);if(!Number.isFinite(at.getTime()))return '';const opts={timeZone:'Europe/Copenhagen',hour:'2-digit',minute:'2-digit',hourCycle:'h23',...(next.same_day_copenhagen?{}:{day:'2-digit',month:'2-digit'})};const prefix=status==='REVURDERING FORFALDET'?'REVURDÉR':status==='MANGLER VURDERING'?'MANGLER VURDERING':status==='KURSKILDE IKKE BEKRÆFTET'?'KILDE IKKE BEKRÆFTET':'AFVENT';return prefix+' · ÅBNER '+new Intl.DateTimeFormat('da-DK',opts).format(at)}
- function observationNote(o){return o?.kind==='RISING'&&Number.isFinite(Number(o.change_pct))&&Number.isInteger(o.window_minutes)?`<small class="market-observation">Stiger ${movement(o.change_pct,' %')} på ${text(o.window_minutes)} min. · observation, ikke købssignal</small>`:''}
+ function observationNote(o){
+  if(o?.kind!=='RISING'||!Number.isInteger(o.window_minutes)||o.window_minutes<=0)return '';
+  const value=o.change_pct;
+  if(typeof value!=='number'&&!(typeof value==='string'&&/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())))return '';
+  const change=Number(value);
+  if(!Number.isFinite(change)||change<=0)return '';
+  return `<small class="market-observation">Stiger ${movement(value,' %')} på ${text(o.window_minutes)} min. · observation, ikke købssignal</small>`;
+ }
  function dataQualityNote(d){const price=({FRESH:'frisk kurs',STALE:'gammel kurs',DELAYED:'forsinket kurs',UNVERIFIED:'kilde ikke bekræftet',MISSING:'kurs mangler'})[d?.price_status]||'kursstatus ukendt',quote=({FRESH:'frisk bid/ask',STALE:'gammel bid/ask',UNAVAILABLE:'bid/ask mangler'})[d?.quote_status]||'bid/ask ukendt';return `<small>Data: ${esc(price)} · ${esc(quote)}</small>`}
  function sessionRow(s){const r=s.request||{},name=sessionName(s),d=s.data_status||{},c=s.latest_calculation||{},m=c.supporting_metrics||{},warm=c.reason_codes?.includes('WARMUP')&&Number.isInteger(m.sample_count)&&Number.isInteger(s.minimum_required_samples)&&m.sample_count<s.minimum_required_samples,baseStatus=warm&&s.display_status==='WARMUP'?'WARMUP '+m.sample_count+' af '+s.minimum_required_samples:s.display_status||labels[s.signal]||s.status,status=openingLabel(d.next_market_session,baseStatus)||baseStatus;return `<article class="engine-list-row" data-engine-signal="${esc(s.signal)}" data-engine-state="${esc(s.status)}" data-engine-critical="${s.status==='ERROR'||s.latest_calculation?.risk_level==='critical'}" data-engine-category="${signalCategory(s)}"><button class="engine-list-identity" data-engine-detail="${esc(s.watch_id)}"><strong>${esc(r.ticker||'Ukendt')}</strong>${name?`<small class="engine-list-company">${esc(name)}</small>`:''}<small>${esc(r.exchange||'')} · ${esc(r.provider||'')}</small></button><button class="engine-list-value" data-engine-detail="${esc(s.watch_id)}"><small>Kurs</small><strong>${d.price==null?'—':text(d.price)+' '+esc(s.latest_currency||r.quote_currency||'')}</strong></button><button class="engine-list-value" data-engine-detail="${esc(s.watch_id)}"><small>I dag</small><strong>${movement(d.daily_change_pct,' %')}</strong></button><button class="engine-list-value" data-engine-detail="${esc(s.watch_id)}"><small>Siden sidst</small><strong>${movement(d.since_last_pct,' %')}</strong></button><div class="engine-list-status"><span class="signal-control"><button data-signal-help-attached="true" class="dash-action-badge${signalCategory(s)==='BUY'?' signal-buy':signalCategory(s)==='SELL'?' signal-sell':signalCategory(s)==='WAIT'?' signal-wait':''}" ${!mode&&s.status==='ACTIVE'&&['KØBSSIGNAL','SÆLGSSIGNAL','EXIT WATCH'].includes(s.display_status)?`data-trade-watch="${esc(s.watch_id)}" data-trade-signal="${esc(s.signal)}"${s.last_action_signal?.event_id?` data-trade-event="${esc(s.last_action_signal.event_id)}"`:""}`:`data-engine-detail="${esc(s.watch_id)}"`}>${esc(status)} →</button><button type="button" class="signal-help" data-explain-watch="${esc(s.watch_id)}" data-explain-is-test="${mode}" aria-label="Hvorfor denne status?">?</button>${actionNotice(s)}</span>${signalTiming(s)}${dataQualityNote(d)}${observationNote(d.market_observation)}${partialQuote(d)}${!mode&&!s.is_test&&r.watch_mode==='entry'&&['CREATED','VALIDATING','ACTIVE','DEGRADED'].includes(s.status)&&!s.buy_plan?`<button type="button" data-engine-detail="${esc(s.watch_id)}" data-engine-plan>Købsplan mangler · klargør →</button>`:''}${c.decision_diagnostics?.strategy_side==='ENTRY'?(!currentDecision(s)?'<small>Seneste strategiberegning er ikke aktuel</small>':`<small>${esc(c.decision_diagnostics.strategy==='NOT_MET'?'Signalbetingelser ikke opfyldt':c.decision_diagnostics.strategy==='UNKNOWN'?'Signaldata mangler':'Signalbetingelser opfyldt')}${c.decision_diagnostics.blocking_codes?.length?' · risikoblokering':''}${c.decision_diagnostics.missing_data_codes?.length?' · data mangler':''}</small>`):''}</div></article>`}
  function sessionGroups(rows){const groups=[['critical','Kritiske driftsfejl',['ERROR']],['warning','Datakilde kræver kontrol',['DEGRADED']],['starting','Under opstart',['CREATED','VALIDATING']],['active','Aktiv overvågning',['ACTIVE']],['paused','Pauserede sessioner',['PAUSED']],['history','Afsluttede sessioner',['EXPIRED','COMPLETED']]];return groups.map(([key,title,states])=>{const items=rows.filter(r=>states.includes(r.status));if(!items.length)return '';const body=`<div class="engine-list">${items.map(sessionRow).join('')}</div>`;return ['paused','history'].includes(key)?`<details class="engine-session-group" data-engine-group="${key}"><summary>${title} · ${items.length}</summary>${body}</details>`:`<section class="engine-session-group ${key}" data-engine-group="${key}"><h3>${title} · ${items.length}</h3>${body}</section>`}).join('')}
@@ -273,11 +287,54 @@ window.EngineUI=(()=>{
   return true
  }return false}
  async function change(e){if(e.target.id==='engine-eodhd-select'){const f=document.getElementById('engine-create'),item=candidates[Number(f.elements.candidate.value)];if(item){const choice=(item.eodhd_choices||[]).find(x=>x.symbol===e.target.value);const expectedCurrency=item.instrument?.currency||f.elements.quote_currency.value;if(e.target.value&&(!choice||!expectedCurrency||choice.currency!==expectedCurrency)){e.target.value='';item.provider_symbol=null;f.elements.provider_symbol.value='';if(item.instrument)item.instrument.provider_symbol=null;formStatus('EODHD-instrumentets valuta er ukendt eller stemmer ikke med Pluto. Vælg et dokumenteret match.');return true}item.provider_symbol=e.target.value||null;f.elements.provider_symbol.value=e.target.value;if(item.instrument)item.instrument.provider_symbol=item.provider_symbol}return true}if(e.target.name==='provider'){if(e.target.value==='eodhd')await findEodhdSymbol();return true}if(e.target.name==='provider_symbol'){const f=document.getElementById('engine-create'),item=candidates[Number(f.elements.candidate.value)];if(item)item.provider_symbol=e.target.value.trim();return true}if(e.target.name==='candidate'){const f=document.getElementById('engine-create');if(f){f.elements.provider_symbol.value=candidates[Number(e.target.value)]?.provider_symbol||'';const slot=document.getElementById('engine-eodhd-choice');if(slot)slot.textContent=''}if(!mode)await resolveInstrument(Number(e.target.value)).catch(error=>formStatus(reason(error.details?.code||error.message)));if(f?.elements.provider.value==='eodhd')await findEodhdSymbol();return true}if(e.target.id==='engine-asset-choice'){const index=Number(new FormData(document.getElementById('engine-create')).get('candidate'));await resolveInstrument(index,e.target.value);return true}if(e.target.id!=='engine-strategy-file')return false;const f=e.target.files[0];if(!f)return true;if(f.size>131072)throw Error('Strategifilen er for stor.');const valid=captureInteraction({begin:true}),input=e.target;const raw=await currentResult(f.text(),valid);if(raw===null||!input.isConnected)return true;const r=await currentResult(api(base+'/strategies',JSON.parse(raw)),valid);if(!r||!input.isConnected)return true;document.getElementById('engine-strategy-status').textContent='Strategiversionen er gemt inaktiv. Ingen algoritme er aktiveret. Checksum: '+r.checksum;return true}
+ function captureTimerDialog(d){
+  flushDialogRecords();
+  const version=dialogOpenVersions.get(d),epoch=sessionEpoch(),user=owner(),test=mode;
+  return ()=>{
+   flushDialogRecords();
+   return dialogOpenVersions.get(d)===version&&sessionEpoch()===epoch&&owner()===user&&mode===test&&document.getElementById('engine-dialog')===d&&d.open;
+  };
+ }
  let externalTimer=null;
- function refreshExternal(wid){clearTimeout(externalTimer);externalTimer=setTimeout(async()=>{const d=document.getElementById('engine-dialog');if(!d?.open||d.dataset.watchId!==wid||root())return;if(!document.hidden)try{await detail(wid,true,true)}catch{}refreshExternal(wid)},15000)}
- function openHoldingStatus(item,refresh=false){const status=item.status||{},messages={IDENTITY_UNVERIFIED:'Instrumentets identitet kunne ikke bekræftes ud fra de seneste Pluto-oplysninger.',PLUTO_ASSET_METADATA_MISSING:'Pluto returnerede ikke genkendelige instrumentoplysninger.',PLUTO_ASSET_ID_MISMATCH:'Pluto-svaret passer ikke entydigt til beholdningens aktiv-ID.',PLUTO_CURRENCY_MISSING:'Pluto oplyste ikke en verificerbar valuta for instrumentet.',PLUTO_CURRENCY_MISMATCH:'Valutaen i Pluto-svaret og beholdningen stemmer ikke overens.',PLUTO_TICKER_MISSING:'Pluto oplyste ikke en ticker for instrumentet.',PLUTO_TICKER_MISMATCH:'Ticker i Pluto-svaret og beholdningen stemmer ikke overens.',EODHD_IDENTITY_UNCERTAIN:'Der er ikke fundet præcis ét sikkert EODHD-match med samme ISIN og valuta.',PROVIDER_RATE_BUDGET:'Motorens fælles budget for dataopslag er opbrugt.',EODHD_RATE_LIMIT:'EODHD har midlertidigt begrænset opslag.',EODHD_FEED_NOT_ENABLED:'EODHD er ikke aktiveret i motorens miljø.',EODHD_KEY_NOT_CONFIGURED:'EODHD-nøglen er ikke tilgængelig i motorens miljø.',holding_not_verified:'Et frisk, komplet Pluto-depot med denne beholdning mangler.',VERIFICATION_FAILED:'Instrumentkontrollen kunne ikke gennemføres.',CAPACITY_LIMIT:'Alle motorens sessionspladser er i brug.',global_capacity_limit:'Alle motorens sessionspladser er i brug.',AMBIGUOUS:'Flere sessioner matcher beholdningen. Vælg den ønskede session under HOT WATCH.',STOPPED:'Overvågningen er afsluttet og startes ikke automatisk igen.',VERIFYING:'Instrumentet kontrolleres mod Pluto og EODHD.'};const next=Number(status.next_attempt),retry=Number.isFinite(next)&&next>0&&!['STOPPED','AMBIGUOUS','LINKED'].includes(status.status);const d=dialog((item.ticker||'Beholdning')+' · HOT WATCH',`<p><strong>${esc(item.label)}</strong></p><p>${esc(messages[status.status]||'Der er endnu ikke en verificeret motorsession for denne beholdning. Når motoren har kontrolleret instrumentet, vises status her.')}</p>${status.updated?`<p>Seneste kontrol: ${date(status.updated)}</p>`:''}${retry?`<p>Næste forsøg tidligst: ${date(new Date(next*1000).toISOString())}</p>`:''}<p>Der er endnu ingen warmup-beregning for denne status.</p>${window.TradeUI.holdingActions(item.key)}`,refresh);d.dataset.holdingKey=item.key;if(!refresh)refreshHolding(item.key,owner())}
+ function refreshExternal(wid){
+  const d=document.getElementById('engine-dialog');
+  if(!d?.open||d.dataset.watchId!==wid||root())return;
+  const current=captureTimerDialog(d);
+  clearTimeout(externalTimer);
+  const ticket=externalTimer=setTimeout(async()=>{
+   const valid=()=>ticket===externalTimer&&current()&&d.dataset.watchId===wid&&!root();
+   if(!valid())return;
+   if(!document.hidden)try{await detail(wid,true,true)}catch{}
+   if(valid())refreshExternal(wid);
+  },15000);
+ }
+ function openHoldingStatus(item,refresh=false){const status=item.status||{},messages={IDENTITY_UNVERIFIED:'Instrumentets identitet kunne ikke bekræftes ud fra de seneste Pluto-oplysninger.',PLUTO_ASSET_METADATA_MISSING:'Pluto returnerede ikke genkendelige instrumentoplysninger.',PLUTO_ASSET_ID_MISMATCH:'Pluto-svaret passer ikke entydigt til beholdningens aktiv-ID.',PLUTO_CURRENCY_MISSING:'Pluto oplyste ikke en verificerbar valuta for instrumentet.',PLUTO_CURRENCY_MISMATCH:'Valutaen i Pluto-svaret og beholdningen stemmer ikke overens.',PLUTO_TICKER_MISSING:'Pluto oplyste ikke en ticker for instrumentet.',PLUTO_TICKER_MISMATCH:'Ticker i Pluto-svaret og beholdningen stemmer ikke overens.',EODHD_IDENTITY_UNCERTAIN:'Der er ikke fundet præcis ét sikkert EODHD-match med samme ISIN og valuta.',PROVIDER_RATE_BUDGET:'Motorens fælles budget for dataopslag er opbrugt.',EODHD_RATE_LIMIT:'EODHD har midlertidigt begrænset opslag.',EODHD_FEED_NOT_ENABLED:'EODHD er ikke aktiveret i motorens miljø.',EODHD_KEY_NOT_CONFIGURED:'EODHD-nøglen er ikke tilgængelig i motorens miljø.',holding_not_verified:'Et frisk, komplet Pluto-depot med denne beholdning mangler.',VERIFICATION_FAILED:'Instrumentkontrollen kunne ikke gennemføres.',CAPACITY_LIMIT:'Alle motorens sessionspladser er i brug.',global_capacity_limit:'Alle motorens sessionspladser er i brug.',AMBIGUOUS:'Flere sessioner matcher beholdningen. Vælg den ønskede session under HOT WATCH.',STOPPED:'Overvågningen er afsluttet og startes ikke automatisk igen.',VERIFYING:'Instrumentet kontrolleres mod Pluto og EODHD.'};const next=Number(status.next_attempt),retry=Number.isFinite(next)&&next>0&&!['STOPPED','AMBIGUOUS','LINKED'].includes(status.status);const d=dialog((item.ticker||'Beholdning')+' · HOT WATCH',`<p><strong>${esc(item.label)}</strong></p><p>${esc(messages[status.status]||'Der er endnu ikke en verificeret motorsession for denne beholdning. Når motoren har kontrolleret instrumentet, vises status her.')}</p>${status.updated?`<p>Seneste kontrol: ${date(status.updated)}</p>`:''}${retry?`<p>Næste forsøg tidligst: ${date(new Date(next*1000).toISOString())}</p>`:''}<p>Der er endnu ingen warmup-beregning for denne status.</p>${window.TradeUI.holdingActions(item.key)}`,refresh);d.dataset.holdingKey=item.key;if(!refresh)refreshHolding(item.key,d)}
  let holdingTimer=null;
- function refreshHolding(key,user){clearTimeout(holdingTimer);holdingTimer=setTimeout(async()=>{const d=document.getElementById('engine-dialog');if(!d?.open||d.dataset.holdingKey!==key||owner()!==user)return;if(!document.hidden)try{const data=await api('state');if(!d.open||d.dataset.holdingKey!==key||owner()!==user)return;const row=data.dashboard?.positions?.find(x=>x.key===key);if(row?.hot_watch?.session){const wid=row.hot_watch.session.watch_id;d.dataset.watchId=wid;mode=false;await detail(wid,true,true);if(!d.open||d.dataset.holdingKey!==key||d.dataset.watchId!==wid)return;delete d.dataset.holdingKey;refreshExternal(wid);return}if(row)openHoldingStatus({key,ticker:row.ticker||row.name,label:window.DashboardUI.watchLabel(row.hot_watch||{},row),status:row.hot_watch?.auto_status||null},true)}catch{}refreshHolding(key,user)},15000)}
+ function refreshHolding(key,d){
+  let current=captureTimerDialog(d);
+  clearTimeout(holdingTimer);
+  const ticket=holdingTimer=setTimeout(async()=>{
+   const valid=()=>ticket===holdingTimer&&current()&&d.dataset.holdingKey===key;
+   if(!valid())return;
+   if(!document.hidden)try{
+    const data=await api('state');
+    if(!valid())return;
+    const row=data.dashboard?.positions?.find(x=>x.key===key);
+    if(row?.hot_watch?.session){
+     const wid=row.hot_watch.session.watch_id;
+     d.dataset.watchId=wid;
+     if(mode){mode=false;current=captureTimerDialog(d)}
+     await detail(wid,true,true);
+     if(!valid()||d.dataset.watchId!==wid)return;
+     delete d.dataset.holdingKey;
+     refreshExternal(wid);
+     return;
+    }
+    if(row)openHoldingStatus({key,ticker:row.ticker||row.name,label:window.DashboardUI.watchLabel(row.hot_watch||{},row),status:row.hot_watch?.auto_status||null},true);
+   }catch{}
+   if(valid())refreshHolding(key,d);
+  },15000);
+ }
  async function openNotification(wid){
   mode=false;const valid=captureInteraction({begin:true});const result=await currentResult(Promise.all([api(base+'/sessions/'+encodeURIComponent(wid)+'?is_test=false'),api('state').catch(()=>null)]),valid);if(!result)return;const [r,account]=result;
   const s=r.session,a=s.last_action_signal,c=s.latest_calculation||{},d=s.data_status||{},req=s.request||{},context=s.latest_context||{};
