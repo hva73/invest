@@ -35,8 +35,12 @@ def main():
     page=browser.new_page(viewport={'width':390,'height':844});errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
     page.goto(f'http://127.0.0.1:{server.server_port}')
     page.locator('#login-form [name=password]').fill('browser-test-password-long');page.locator('#login-form button').click();page.locator('#content .dashboard-v1').wait_for()
-    page.locator('.dash-quality details > summary').click()
-    page.locator('.dash-quality details button[data-view=inbox]').click()
+    # Mobile deliberately hides dashboard quality; use the actual visible navigation.
+    page.locator('#mobile-more').click()
+    page.locator('#mobile-more-panel button[data-view=radar]').click()
+    # Only a synthetic report exists: the live radar must not treat it as a live report.
+    page.locator('#content .desk-empty').get_by_text('Ingen driftsanalyse modtaget endnu. Testdata vises kun i rapportindbakken.',exact=True).wait_for()
+    page.locator('#content .desk-empty button[data-view=inbox]').click()
     page.locator('#report-mode').select_option('true');page.locator('#load-ingested-report').click()
     page.get_by_text('TESTDATA · ingen rigtige porteføljeværdier',exact=True).wait_for()
     assert data['report_id'] in page.locator('#ingested-report .intel-header').inner_text()
