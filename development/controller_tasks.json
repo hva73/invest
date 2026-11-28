@@ -2148,7 +2148,7 @@
     "priority": 1,
     "status": "ready",
     "base_branch": "codex/architecture-reset-20261126",
-    "base_sha": "e611ee2a2ed56720ae0324ede9f325ab004612ab",
+    "base_sha": "a2631bb502d292cb5c6d01f8134c701bb7c57e90",
     "dependencies": [
       "273:17"
     ],
