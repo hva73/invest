@@ -3324,7 +3324,7 @@
     "priority": 3,
     "status": "ready",
     "base_branch": "codex/architecture-reset-20261126",
-    "base_sha": "d0526092a50db208b8890ae0f2fee7cb8c7eab36",
+    "base_sha": "8a3436357bb8ba3f8f637bd9aba4e50abd16996e",
     "dependencies": [],
     "paths": [
       "trade_service.py",
