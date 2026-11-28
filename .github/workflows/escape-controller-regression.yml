@@ -94,6 +94,15 @@ jobs:
             python -m playwright install-deps chromium
             python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); b.close(); p.stop()'
           fi
+          # Legacy HTTP/browser fixtures explicitly use /usr/bin/chromium.
+          # Provision that path only on the disposable hosted CI runner.
+          chromium="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          test -x "$chromium"
+          if ! test -e /usr/bin/chromium && ! test -L /usr/bin/chromium; then
+            sudo ln -s -- "$chromium" /usr/bin/chromium
+          fi
+          python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(executable_path="/usr/bin/chromium", headless=True); b.close(); p.stop()'
+          python tests/browser_report_ingest.py
           python tests/browser_market_charts.py
           python tests/browser_desktop_experience.py
           python tests/browser_mobile_navigation_app.py
