@@ -554,4 +554,3 @@ def read(connect, user_id, client_factory=None):
             errors.append('En historik kunne ikke læses; eventuelle tal dækker ikke alle depoter.')
     return display_currency(connect, {'portfolios':output,'errors':errors,'error_codes':error_codes,'observed':datetime.now(timezone.utc).isoformat(),
             'history_complete':False}, user_id=user_id)
-
