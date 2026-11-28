@@ -168,6 +168,21 @@ class StatisticsTest(unittest.TestCase):
     def test_currency_or_asset_mismatch(self):
         sale=dict(self.sell,asset={'ticker':'ABC','name':'Company ABC','currency':'EUR'})
         self.assertEqual(project([self.buy,sale])['items'],[])
+    def test_bad_utc_conversion_does_not_discard_other_instruments(self):
+        for at in ('0001-01-01T00:00:00+01:00','9999-12-31T23:59:59-01:00','not-a-date',None):
+            bad=order('BUY','1','7',at,'bad')
+            asset={'ticker':'OTHER','name':'Other company','currency':'DKK'}
+            other_buy=order('BUY','1','10','2026-01-01T00:00:00Z','ob',asset=asset)
+            other_sell=order('SELL','1','12','2026-01-02T00:00:00Z','os',asset=asset)
+            rows=[bad,self.buy,self.sell,other_buy,other_sell]
+            for result in (project(rows),project([], [('c',row) for row in rows])):
+                self.assertEqual([(r['ticker'],r['gross']) for r in result['items']],[('OTHER','2')])
+                self.assertEqual([(r['ticker'],r['sale_proceeds']) for r in result['unresolved_sales']],[('ABC','24')])
+                self.assertGreater(result['omitted'],0)
+                self.assertFalse(result['history_complete'])
+    def test_bad_utc_conversion_does_not_cross_scope(self):
+        bad=dict(self.buy,id='bad',createdAt='0001-01-01T00:00:00+01:00')
+        self.assertEqual(project([bad], [('c',self.buy),('c',self.sell)])['items'][0]['gross'],'4')
     def test_missing_time_and_empty(self):
         self.assertEqual(project([dict(self.buy,createdAt=None),self.sell])['items'],[])
         self.assertEqual(project([])['items'],[])

@@ -137,7 +137,7 @@ def _stamp(value):
     try:
         result = datetime.fromisoformat(value.replace('Z', '+00:00'))
         return result.astimezone(timezone.utc) if result.tzinfo else None
-    except ValueError: return None
+    except (ValueError, OverflowError): return None
 
 
 def _record(row, scope, event_time):

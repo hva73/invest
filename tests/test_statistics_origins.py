@@ -23,7 +23,12 @@ class OriginTest(unittest.TestCase):
   self.assertEqual((project([buy,sell],signal_order_sides=evidence)['items'][0]['buy_origin']),'signal')
   for bad_asset in ('asset-other',None):
    bad=dict(buy,asset={'id':bad_asset,'ticker':'A','name':'A','currency':'USD'})
-   self.assertEqual(project([bad,sell],signal_order_sides=evidence)['items'][0]['buy_origin'],'unknown')
+   result=project([bad,sell],signal_order_sides=evidence)
+   self.assertEqual(result['items'],[])
+   self.assertEqual(result['unresolved_sales'][0]['sale_proceeds'],'10')
+   self.assertEqual(result['unresolved_sales'][0]['buy_origin'],'unknown')
+   matching_sell=dict(sell,asset=bad['asset'])
+   self.assertEqual(project([bad,matching_sell],signal_order_sides=evidence)['items'][0]['buy_origin'],'unknown')
   self.assertEqual(project([buy,sell],signal_order_sides={'broker-1':('SELL','asset-1')})['items'][0]['buy_origin'],'unknown')
   cancelled=dict(buy,status='CANCELED',filledQuantity='0')
   self.assertEqual(project([cancelled,sell],signal_order_sides=evidence)['items'],[])
