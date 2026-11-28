@@ -2146,7 +2146,7 @@
     "generation": 18,
     "role": "data",
     "priority": 1,
-    "status": "ready",
+    "status": "done",
     "base_branch": "codex/architecture-reset-20261126",
     "base_sha": "a2631bb502d292cb5c6d01f8134c701bb7c57e90",
     "dependencies": [
