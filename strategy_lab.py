@@ -13,9 +13,16 @@ MAX_CALCULATIONS=240
 
 def available(connect,uid):
     with connect() as c:
-        rows=c.execute('''SELECT s.watch_id,s.is_test,s.request,s.created,count(x.id) AS calculations
-            FROM hw_sessions s JOIN hw_calculations x ON x.watch_row_id=s.id
-            WHERE s.user_id=? GROUP BY s.id ORDER BY s.updated DESC LIMIT 100''',(uid,)).fetchall()
+        rows=c.execute('''WITH recent AS (
+                SELECT s.id,s.watch_id,s.is_test,s.request,s.created,s.updated
+                FROM hw_sessions s
+                WHERE s.user_id=? AND EXISTS (
+                    SELECT 1 FROM hw_calculations WHERE watch_row_id=s.id)
+                ORDER BY s.updated DESC LIMIT 100
+            )
+            SELECT watch_id,is_test,request,created,
+                   (SELECT count(*) FROM hw_calculations WHERE watch_row_id=recent.id) AS calculations
+            FROM recent ORDER BY updated DESC''',(uid,)).fetchall()
     return {'sessions':[{'watch_id':r['watch_id'],'is_test':bool(r['is_test']),'ticker':json.loads(r['request'])['ticker'],'created':r['created'],'calculations':r['calculations']} for r in rows], 'limit':MAX_CALCULATIONS}
 
 
