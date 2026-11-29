@@ -1669,6 +1669,52 @@ class HotWatch(unittest.TestCase):
   self.assertTrue(any(x['watch_id']==result['watch_id'] and x['data_status']['price']=='100' for x in projected['sessions']))
   app.init();self.assertEqual(len(engine.history(app.connect,1,result['watch_id'],True,'samples')['items']),1)
   with app.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM broker_proposals').fetchone()[0],0)
+ def test_discovery_asset_race_preserves_first_committed_entry(self):
+  from hotwatch_service import auto_activate_candidate
+  def report_for(label):
+   report=copy.deepcopy(self.r);report['report_id']='asset-race-'+label
+   candidate=report['candidates'][0];candidate.update(candidate_id='asset-race-'+label,asset_id='race-verified-asset',exchange='NASDAQ')
+   report_ingest.save(app.connect,1,report);return report,candidate
+  a,ca=report_for('a');b,cb=report_for('b')
+  verified={'asset_id':'race-verified-asset','ticker':'MERC','exchange':'NASDAQ','currency':'USD','isin':'US1234567890'}
+  winners=[]
+  def verify_after_other_commits(*_):
+   winners.append(auto_activate_candidate(app.connect,1,True,b,cb,lambda *_:verified))
+   return verified
+  loser=auto_activate_candidate(app.connect,1,True,a,ca,verify_after_other_commits)
+  self.assertEqual(len(winners),1)
+  self.assertEqual(winners[0]['status'],'CREATED')
+  self.assertEqual(loser['status'],'ALREADY_ACTIVE')
+  with app.connect() as c:
+   rows=c.execute("SELECT watch_id,candidate_id FROM hw_sessions WHERE user_id=1 AND is_test=1 AND json_extract(request,'$.asset_id')='race-verified-asset'").fetchall()
+   self.assertEqual([tuple(r) for r in rows],[(winners[0]['watch_id'],cb['candidate_id'])])
+   self.assertEqual(c.execute('SELECT count(*) FROM broker_proposals').fetchone()[0],0)
+  app.init()
+  self.assertEqual(auto_activate_candidate(app.connect,1,True,a,ca,lambda *_:self.fail('duplicate asset should not verify again'))['status'],'ALREADY_ACTIVE')
+ def test_capacity_restore_cannot_duplicate_new_entry_for_same_asset(self):
+  from hotwatch_service import auto_activate_candidate
+  def report_for(label):
+   report=copy.deepcopy(self.r);report['report_id']='restore-race-'+label
+   candidate=report['candidates'][0];candidate.update(candidate_id='restore-race-'+label,asset_id='restore-verified-asset',exchange='NASDAQ')
+   report_ingest.save(app.connect,1,report);return report,candidate
+  a,ca=report_for('a');b,cb=report_for('b')
+  verified={'asset_id':'restore-verified-asset','ticker':'MERC','exchange':'NASDAQ','currency':'USD','isin':'US1234567890'}
+  first=auto_activate_candidate(app.connect,1,True,a,ca,lambda *_:verified)
+  self.assertEqual(first['status'],'CREATED')
+  with app.connect() as c:
+   row=c.execute('SELECT * FROM hw_sessions WHERE watch_id=?',(first['watch_id'],)).fetchone()
+   c.execute("UPDATE hw_sessions SET status='EXPIRED' WHERE id=?",(row['id'],))
+   engine.event(c,row,'CAPACITY_RELEASED',self.now,'synthetic')
+   prior=c.execute('SELECT * FROM hw_sessions WHERE id=?',(row['id'],)).fetchone()
+   event_count=c.execute('SELECT count(*) FROM hw_events WHERE watch_row_id=?',(row['id'],)).fetchone()[0]
+  second=auto_activate_candidate(app.connect,1,True,b,cb,lambda *_:verified)
+  self.assertEqual(second['status'],'CREATED')
+  restored=auto_activate_candidate(app.connect,1,True,a,ca,lambda *_:self.fail('restore should not need verification'))
+  self.assertEqual(restored,{'status':'ALREADY_ACTIVE','watch_id':second['watch_id']})
+  with app.connect() as c:
+   self.assertEqual(dict(c.execute('SELECT * FROM hw_sessions WHERE id=?',(prior['id'],)).fetchone()),dict(prior))
+   self.assertEqual(c.execute('SELECT count(*) FROM hw_events WHERE watch_row_id=?',(prior['id'],)).fetchone()[0],event_count)
+   self.assertEqual(c.execute('SELECT count(*) FROM broker_proposals').fetchone()[0],0)
  def test_discovery_rejects_unverified_or_ambiguous_instruments(self):
   from hotwatch_service import auto_activate_candidate
   report=copy.deepcopy(self.r);report['report_id']='synthetic-ambiguous-report';candidate=report['candidates'][0];candidate['candidate_id']='synthetic-ambiguous';candidate['asset_id']='synthetic-asset';candidate['exchange']='NASDAQ';report_ingest.save(app.connect,1,report)

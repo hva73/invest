@@ -322,6 +322,10 @@ def release_entry_for_holding(c,uid,now):
  event(c,row,'CAPACITY_RELEASED',now,'Plads frigivet til en verificeret beholdnings exit-overvågning')
  return True
 
+def active_entry_for_asset(c,uid,mode,asset_id):
+ """Read the existing private entry identity within the caller's write transaction."""
+ return c.execute("SELECT watch_id FROM hw_sessions WHERE user_id=? AND is_test=? AND status IN ('CREATED','VALIDATING','ACTIVE','PAUSED','DEGRADED') AND json_extract(request,'$.asset_id')=? AND COALESCE(json_extract(request,'$.watch_mode'),'both')!='exit' ORDER BY id LIMIT 1",(uid,int(mode),asset_id)).fetchone()
+
 def _create_in_transaction(c,uid,data,now,holding=False,manual=False):
  if len(set(data['portfolio_ids']))!=len(data['portfolio_ids']):raise EngineError('duplicate_portfolio_reference')
  if data['provider']=='synthetic' and not data['is_test']:raise EngineError('synthetic_requires_test_mode')
@@ -335,6 +339,8 @@ def _create_in_transaction(c,uid,data,now,holding=False,manual=False):
  if old:
   if old['digest']!=checksum(data):raise EngineError('watch_id_conflict',409)
   return {'ok':True,'duplicate':True,'session':view(c,old,now)}
+ if not holding and not manual and data.get('purpose')=='automatic discovery' and data.get('watch_mode','both')!='exit':
+  if active_entry_for_asset(c,uid,data['is_test'],data['asset_id']):raise EngineError('ALREADY_ACTIVE',409)
  if not holding and c.execute("SELECT count(*) FROM hw_sessions WHERE status IN ('CREATED','VALIDATING','ACTIVE','PAUSED','DEGRADED')").fetchone()[0]>=capacity():raise EngineError('global_capacity_limit',409)
  if not holding and c.execute("SELECT count(*) FROM hw_sessions WHERE user_id=? AND status IN ('CREATED','VALIDATING','ACTIVE','PAUSED','DEGRADED')",(uid,)).fetchone()[0]>=capacity():raise EngineError('capacity_limit',409)
  if c.execute("SELECT 1 FROM hw_sessions WHERE user_id=? AND is_test=? AND candidate_id=? AND purpose=? AND status IN ('CREATED','VALIDATING','ACTIVE','PAUSED','DEGRADED')",(uid,int(data['is_test']),data['candidate_id'],data['purpose'].strip().casefold())).fetchone():raise EngineError('active_watch_exists',409)

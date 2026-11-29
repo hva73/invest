@@ -1,9 +1,11 @@
 """Append-only observation and delivery evidence. Never imports broker clients."""
 import hashlib,json
+from copy import copy
 from datetime import datetime,timezone,timedelta
 from decimal import Decimal,localcontext
+from functools import lru_cache
 from report_validation import issue,stamp,schema_errors,ReportValidationError
-from report_v2 import OBSERVATION,DECISION
+from report_v2 import OBSERVATION,DECISION,NUM
 
 def canonical(data):return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
 def now():return datetime.now(timezone.utc).isoformat()
@@ -58,14 +60,14 @@ def candidate_currentness(c,uid,mode,cid,at=None,report_fallback=False,report_tt
         deadline=stamp(data['deadline']) if data.get('deadline') else assessment+timedelta(hours=24)
         reason='fravalgt' if data.get('status')=='FRAVÆLG' else 'frist udløbet · revurdering mangler' if deadline+timedelta(hours=24)<=at else None
     else:
-        row=c.execute('SELECT generated FROM report_candidate_links WHERE user_id=? AND is_test=? AND candidate_id=? AND generated<=? ORDER BY generated DESC LIMIT 1',(uid,int(mode),cid,at.timestamp())).fetchone() if report_fallback else None
+        row=c.execute('SELECT l.generated FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? AND l.generated<=? ORDER BY l.generated DESC LIMIT 1',(uid,int(mode),cid,at.timestamp())).fetchone() if report_fallback else None
         if not row:return {'status':'UNKNOWN','reason':'Tidsstemplet vurdering mangler','deadline':None,'assessed_at':None}
         # A report containing a candidate is not necessarily a new assessment.
         # Preserve it as discovery evidence without inventing a decision time
         # or closing a watch after a deadline the sender never supplied.
         result={'status':'REPORT_ONLY','reason':'Tidsstemplet vurdering mangler','deadline':None,'assessed_at':None,'report_seen_at':datetime.fromtimestamp(row['generated'],timezone.utc).isoformat()}
         if mode and report_ttl_s:
-            first=c.execute("SELECT l.generated FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? AND l.generated<=? AND r.report_type!='deep_analysis' ORDER BY l.generated LIMIT 1",(uid,int(mode),cid,at.timestamp())).fetchone()
+            first=c.execute("SELECT l.generated FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? AND l.generated<=? AND r.report_type!='deep_analysis' ORDER BY l.generated LIMIT 1",(uid,int(mode),cid,at.timestamp())).fetchone()
             deadline=datetime.fromtimestamp(first[0],timezone.utc)+timedelta(seconds=report_ttl_s) if first else None
             if deadline:
                 result['report_eligibility_until']=deadline.isoformat()
@@ -206,11 +208,16 @@ def record(connect,uid,data):
 def order_state(o):
     """Explicit precedence; execution quantity is required before a filled label."""
     status=(o.get('status') or '').upper();life=o.get('lifecycle');approval=o.get('approval_status')
-    try:filled=Decimal(o['filled_quantity']) if o.get('filled_quantity') is not None else None;requested=Decimal(o['requested_quantity']) if o.get('requested_quantity') is not None else None
-    except ArithmeticError:filled=requested=None
-    if filled is not None and filled>0:
-        if life=='filled' and requested is not None and requested>0 and filled==requested:return 'Fuldt udført'
-        return 'Delvist udført' if requested is not None and filled<requested else 'Fyldning oplyst · slutstatus ukendt'
+    filled = o.get('filled_quantity')
+    requested = o.get('requested_quantity')
+    if filled is not None and not schema_errors(filled, NUM):
+        filled = Decimal(filled)
+        if filled > 0:
+            if requested is not None and not schema_errors(requested, NUM):
+                requested = Decimal(requested)
+                if life == 'filled' and filled == requested:return 'Fuldt udført'
+                if filled < requested:return 'Delvist udført'
+            return 'Fyldning oplyst · slutstatus ukendt'
     if life=='expired' or status in ['EXPIRED','UDLØBET']:return 'Udløbet'
     if life=='cancelled' or status in ['CANCELLED','CANCELED']:return 'Annulleret'
     if life=='rejected' or status=='REJECTED' or approval=='rejected':return 'Afvist'
@@ -287,7 +294,7 @@ def watch(connect,uid,is_test=False,candidate_id=None):
 
 def radar_reassessed_after_reset(c,uid,cid,reset):
     """An old identity returns only on an explicit, newly dated main-report assessment."""
-    row=c.execute("SELECT r.payload FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id WHERE l.user_id=? AND l.is_test=0 AND l.candidate_id=? AND r.id>? AND r.report_type!='deep_analysis' ORDER BY l.generated DESC,r.id DESC LIMIT 1",(uid,cid,reset['report_cutoff'])).fetchone()
+    row=c.execute("SELECT r.payload FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test WHERE l.user_id=? AND l.is_test=0 AND l.candidate_id=? AND r.id>? AND r.report_type!='deep_analysis' ORDER BY l.generated DESC,r.id DESC LIMIT 1",(uid,cid,reset['report_cutoff'])).fetchone()
     if not row:return False
     try:
         report=json.loads(row['payload']);candidate=next(x for x in report['candidates'] if x['candidate_id']==cid);decision=candidate.get('decision') or {}
@@ -295,21 +302,30 @@ def radar_reassessed_after_reset(c,uid,cid,reset):
     except (KeyError,TypeError,ValueError,StopIteration):return False
 
 def candidates(c,uid,mode=False,candidate_id=None,include_history_market=True):
-    ids=[candidate_id] if candidate_id is not None else [r[0] for r in c.execute('SELECT DISTINCT candidate_id FROM report_candidate_links WHERE user_id=? AND is_test=?',(uid,int(mode)))]
+    ids=[candidate_id] if candidate_id is not None else [r[0] for r in c.execute('SELECT DISTINCT l.candidate_id FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test WHERE l.user_id=? AND l.is_test=?',(uid,int(mode)))]
     if not mode and candidate_id is None:
         reset=c.execute('SELECT report_cutoff,reset_at FROM radar_resets WHERE user_id=?',(uid,)).fetchone()
         if reset:
-            old={r[0] for r in c.execute('SELECT DISTINCT candidate_id FROM report_candidate_links WHERE user_id=? AND is_test=0 AND report_row_id<=?',(uid,reset['report_cutoff']))}
+            old={r[0] for r in c.execute('SELECT DISTINCT l.candidate_id FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test WHERE l.user_id=? AND l.is_test=0 AND l.report_row_id<=?',(uid,reset['report_cutoff']))}
             ids=[cid for cid in ids if cid not in old or radar_reassessed_after_reset(c,uid,cid,reset)]
     result=[]
-    query='SELECT r.payload,r.report_id,r.received,l.generated FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? '
+    # Candidates in the same snapshot usually share both history endpoints.
+    @lru_cache(maxsize=2)
+    def report(row_id):
+        row=c.execute('SELECT payload FROM ingested_reports WHERE id=? AND user_id=? AND is_test=?',
+                      (row_id,uid,int(mode))).fetchone()
+        return json.loads(row['payload'])
+
+    query=('SELECT r.id,r.received FROM report_candidate_links l JOIN ingested_reports r '
+           'ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test '
+           'WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? ')
     for cid in ids:
         args=(uid,int(mode),cid)
         latest=c.execute(query+'ORDER BY l.generated DESC,r.id DESC LIMIT 1',args).fetchone()
         if not latest:continue
         oldest=c.execute(query+'ORDER BY l.generated,r.id LIMIT 1',args).fetchone()
-        d=json.loads(latest['payload']);candidate=next(x for x in d['candidates'] if x['candidate_id']==cid);current_decision=prior_decision(c,uid,mode,cid)
-        first=json.loads(oldest['payload']);initial=next(x for x in first['candidates'] if x['candidate_id']==cid)
+        d=report(latest['id']);candidate=next(x for x in d['candidates'] if x['candidate_id']==cid);current_decision=prior_decision(c,uid,mode,cid)
+        first=report(oldest['id']);initial=next(x for x in first['candidates'] if x['candidate_id']==cid)
         observations=c.execute('SELECT payload FROM hot_watch_observations WHERE user_id=? AND is_test=? AND candidate_id=? ORDER BY observed DESC,id DESC LIMIT 1',args).fetchone()
         observed=json.loads(observations['payload']) if observations else None
         markets=[]
@@ -317,7 +333,7 @@ def candidates(c,uid,mode=False,candidate_id=None,include_history_market=True):
         if current_market['verification']=='verified' and current_market['price'] and current_market['as_of']:markets.append(dict(current_market,origin=d['report_id']))
         if include_history_market:
             # Fetch only this candidate's object, never every full report per ID.
-            for row in c.execute("SELECT j.value,r.report_id FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id JOIN json_each(r.payload,'$.candidates') j WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? AND json_extract(j.value,'$.candidate_id')=l.candidate_id AND json_extract(j.value,'$.market.verification')='verified' AND json_type(j.value,'$.market.price')='object'",args):
+            for row in c.execute("SELECT j.value,r.report_id FROM report_candidate_links l JOIN ingested_reports r ON r.id=l.report_row_id AND r.user_id=l.user_id AND r.is_test=l.is_test JOIN json_each(r.payload,'$.candidates') j WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? AND json_extract(j.value,'$.candidate_id')=l.candidate_id AND json_extract(j.value,'$.market.verification')='verified' AND json_type(j.value,'$.market.price')='object'",args):
                 m=json.loads(row['value'])['market']
                 if m['as_of']:markets.append(dict(m,origin=row['report_id']))
             obs_rows=c.execute("SELECT payload FROM hot_watch_observations WHERE user_id=? AND is_test=? AND candidate_id=? AND json_extract(payload,'$.market.verification')='verified' AND json_type(payload,'$.market.price')='object'",args)
@@ -332,7 +348,7 @@ def candidates(c,uid,mode=False,candidate_id=None,include_history_market=True):
         import display_policy
         status['display_group']=display_policy.candidate_group(status)
         currentness=candidate_currentness(c,uid,mode,cid)
-        result.append({**status,'currentness':currentness,'latest_verified_market':latest_market,'candidate':candidate,'decision':current_decision[1] if current_decision else None,'decision_origin':current_decision[2] if current_decision else None,'active':status['lifecycle']['status'] not in ['CLOSED','ARCHIVED'] and currentness['status']!='COLD','first_seen':first['generated_at'],'last_seen':last_seen,'first_price':initial['market']['price'],'report_id':d['report_id'],'received':latest['received'],'generated_at':d['generated_at'],'schema_version':2,'quality':d.get('data_quality',{}).get('status','unknown')})
+        result.append({**status,'currentness':currentness,'latest_verified_market':latest_market,'candidate':candidate,'decision':current_decision[1] if current_decision else None,'decision_origin':current_decision[2] if current_decision else None,'active':status['lifecycle']['status'] not in ['CLOSED','ARCHIVED'] and currentness['status']!='COLD','first_seen':first['generated_at'],'last_seen':last_seen,'first_price':copy(initial['market']['price']),'report_id':d['report_id'],'received':latest['received'],'generated_at':d['generated_at'],'schema_version':2,'quality':d.get('data_quality',{}).get('status','unknown')})
     return result
 
 def account_projection(report):

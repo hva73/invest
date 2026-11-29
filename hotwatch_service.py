@@ -272,6 +272,8 @@ def auto_activate_candidate(connect,uid,mode,report,candidate,verify=None,lookup
    req=json.loads(row['request'])
    expected=asset or (next(iter(prior)) if len(prior)==1 else None)
    if not expected or req.get('watch_mode')!='entry' or req.get('purpose')!='automatic discovery' or req.get('asset_id')!=expected:return {'status':'IDENTITY_CONFLICT'}
+   existing=engine.active_entry_for_asset(c,uid,mode,expected)
+   if existing:return {'status':'ALREADY_ACTIVE','watch_id':existing['watch_id']}
    state=json.loads(row['state']);state.update(signal='NO_DATA',pending=None,confirmations=0)
    now=engine.utc();c.execute("UPDATE hw_sessions SET status='VALIDATING',state=?,updated=?,next_due=?,lease_owner=NULL,lease_until=0,revision=revision+1 WHERE id=?",(json.dumps(state),now.isoformat(),now.timestamp(),row['id']))
    engine.event(c,row,'CAPACITY_RESTORED',now,'Kandidatovervågning genoptaget med bevaret historik og strategi')
