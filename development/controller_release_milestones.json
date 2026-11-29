@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release": "ESCAPE 2.0 · samlet release",
-  "updated_at": "2026-11-29T14:33:30Z",
+  "updated_at": "2026-11-29T15:36:00Z",
   "milestones": [
     {
       "id": "stabilization",
@@ -22,9 +22,9 @@
           "id": "desktop",
           "title": "Desktop-kontrol",
           "status": "review",
-          "evidence": "267:3 afsluttet uden kodeændring; samlet browseraccept udestår.\n28/11: #374 exact 9eeb4096 CI 46169510873 FAIL on missing ingested_reports from reduced PortfolioValueChart fixture. Concrete review branch f853077e fixes full fixture and retains blank-currency guard + both tests; 4/4 isolated SQLite tests. #374/7243115504. Full browser/common integration still pending.\n28/11: #374 exact c3ac88bf CI 46175096311 still fails desktop fixture missing ingested_reports; corrected full fixture retained by exact blob 90ed837a on isolated review 045fbf87 now based on latest common 76d8c13a. #348/7243815813. No full browser acceptance.\n29/11: #420 exact cda687e8090bb63b88b6bbb0a3b666a8179bf1b1 FULL REVIEW CI PASS 46200681432/job 141151946355; raw checkout and run head agree, all steps SUCCESS, 403+283+7 motor/data, 34 Python UI, Node + actual Chromium, 19 focused paths incl all five statistics browsers, 37 realized, 8 DKK, 9 gateway, 4 origins, 15 Polymarket, 16 MCP reports, 197 baseline. Compare 12 ahead/0 behind current common 76d8c13a, 80/80 manifest paths and seven latest #208 blobs verified; review #420/7247480223. Common integration/CI, actual provider fill completeness and hosting acceptance still pending; no GO.",
+          "evidence": "267:3 afsluttet uden kodeændring; samlet browseraccept udestår.\n28/11: #374 exact 9eeb4096 CI 46169510873 FAIL on missing ingested_reports from reduced PortfolioValueChart fixture. Concrete review branch f853077e fixes full fixture and retains blank-currency guard + both tests; 4/4 isolated SQLite tests. #374/7243115504. Full browser/common integration still pending.\n28/11: #374 exact c3ac88bf CI 46175096311 still fails desktop fixture missing ingested_reports; corrected full fixture retained by exact blob 90ed837a on isolated review 045fbf87 now based on latest common 76d8c13a. #348/7243815813. No full browser acceptance.\n29/11: #420 exact cda687e8090bb63b88b6bbb0a3b666a8179bf1b1 FULL REVIEW CI PASS 46200681432/job 141151946355; raw checkout and run head agree, all steps SUCCESS, 403+283+7 motor/data, 34 Python UI, Node + actual Chromium, 19 focused paths incl all five statistics browsers, 37 realized, 8 DKK, 9 gateway, 4 origins, 15 Polymarket, 16 MCP reports, 197 baseline. Compare 12 ahead/0 behind current common 76d8c13a, 80/80 manifest paths and seven latest #208 blobs verified; review #420/7247480223. Common integration/CI, actual provider fill completeness and hosting acceptance still pending; no GO.\n29/11: #374 exact c3ac88bf is duplicate product delta in #420 exact 5597e5fb: dashboard_projection.py 16ec8f7d identical, all 14 donor test bodies identical in corrected full app.init fixture 90ed837a; actual focused 14 PASS in 46262590867/job 141345398097. #374/7258242704. Preserve receipt and avoid old reduced-fixture overwrite; common adoption still blocked, no verified status change.",
           "owner_role": "desktop",
-          "updated_at": "2026-11-28T23:29:40Z"
+          "updated_at": "2026-11-29T15:36:00Z"
         },
         {
           "id": "release",
@@ -34,7 +34,7 @@
           "owner_role": "release"
         }
       ],
-      "updated_at": "2026-11-28T23:29:40Z"
+      "updated_at": "2026-11-29T15:36:00Z"
     },
     {
       "id": "shared_data",
