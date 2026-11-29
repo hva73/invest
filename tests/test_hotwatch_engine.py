@@ -1841,17 +1841,18 @@ class HotWatch(unittest.TestCase):
    (1,dict(base,watch_id='implicit')),
    (1,dict(base,watch_id='report-only')),
   ]
-  # The engine permits only one open automatic entry per candidate/purpose.
-  # Use distinct candidate identities for independent protection cases.
+  # Independent protection cases require distinct instrument identities, not
+  # just different candidate IDs under the same automatic-entry asset lock.
   for uid,req in specs:
    rid=req['watch_id']
    if uid==1 and req['is_test']:
     fixture=copy.deepcopy(implicit if rid=='implicit' else report)
     fixture['report_id']='protection-'+rid
     fixture['candidates'][0]['candidate_id']='protection-'+rid
+    fixture['candidates'][0]['asset_id']='synthetic-protection-'+rid
     if rid=='report-only':fixture['candidates'][0]['decision']=None
     report_ingest.save(app.connect,uid,fixture)
-    req.update(report_id=fixture['report_id'],candidate_id=fixture['candidates'][0]['candidate_id'])
+    req.update(report_id=fixture['report_id'],candidate_id=fixture['candidates'][0]['candidate_id'],asset_id=fixture['candidates'][0]['asset_id'])
    engine.create(app.connect,uid,req,before)
   job=engine.claim(app.connect,before,'leased')
   self.assertIsNotNone(job)
@@ -1877,9 +1878,9 @@ class HotWatch(unittest.TestCase):
   report=copy.deepcopy(self.r)
   report.update(report_id='report-only-window',generated_at=self.now.isoformat())
   candidate=report['candidates'][0]
-  candidate.update(candidate_id='report-only-window',decision=None)
+  candidate.update(candidate_id='report-only-window',asset_id='synthetic-report-only-window',decision=None)
   report_ingest.save(app.connect,1,report)
-  req=dict(self.req,watch_id='report-only-window',report_id=report['report_id'],candidate_id=candidate['candidate_id'],purpose='automatic discovery',watch_mode='entry')
+  req=dict(self.req,watch_id='report-only-window',report_id=report['report_id'],candidate_id=candidate['candidate_id'],asset_id=candidate['asset_id'],purpose='automatic discovery',watch_mode='entry')
   deadline=self.now+timedelta(minutes=10)
   with patch.dict(os.environ,{'ESCAPE_HW_TEST_REPORT_ONLY_TTL_S':'600'}):
    engine.create(app.connect,1,req,self.now)
@@ -1927,9 +1928,9 @@ class HotWatch(unittest.TestCase):
    for name,context in protected.items():
     report=copy.deepcopy(self.r)
     report.update(report_id='protected-'+name,generated_at=start.isoformat())
-    report['candidates'][0].update(candidate_id=report['report_id'],decision=None)
+    report['candidates'][0].update(candidate_id=report['report_id'],asset_id='synthetic-protected-'+name,decision=None)
     report_ingest.save(app.connect,1,report)
-    req=dict(self.req,watch_id='protected-'+name,report_id=report['report_id'],candidate_id=report['report_id'],purpose='automatic discovery',watch_mode='exit' if name=='exit' else 'entry')
+    req=dict(self.req,watch_id='protected-'+name,report_id=report['report_id'],candidate_id=report['report_id'],asset_id=report['candidates'][0]['asset_id'],purpose='automatic discovery',watch_mode='exit' if name=='exit' else 'entry')
     engine.create(app.connect,1,req,start)
     if name=='paused':
      engine.control(app.connect,1,req['watch_id'],True,'pause',start)
@@ -1954,7 +1955,11 @@ class HotWatch(unittest.TestCase):
  def test_no_data_backoff_reduces_claims_and_respects_session_deadline(self):
   start=self.now
   end=start+timedelta(seconds=300)
-  baseline=dict(self.req,watch_id='sim-baseline',purpose='automatic discovery',watch_mode='entry',end_at=end.isoformat())
+  report_baseline=copy.deepcopy(self.r)
+  report_baseline['report_id']='sim-baseline-report'
+  report_baseline['candidates'][0].update(candidate_id='sim-baseline-candidate',asset_id='synthetic-sim-baseline')
+  report_ingest.save(app.connect,1,report_baseline)
+  baseline=dict(self.req,watch_id='sim-baseline',report_id=report_baseline['report_id'],candidate_id='sim-baseline-candidate',asset_id='synthetic-sim-baseline',purpose='automatic discovery',watch_mode='entry',end_at=end.isoformat())
   engine.create(app.connect,1,baseline,start)
   def missing_claims(backoff):
    count=0
@@ -1970,9 +1975,9 @@ class HotWatch(unittest.TestCase):
   # A second isolated candidate starts with the same timing and assessment.
   report=copy.deepcopy(self.r)
   report['report_id']='sim-dormant-report'
-  report['candidates'][0]['candidate_id']='sim-dormant-candidate'
+  report['candidates'][0].update(candidate_id='sim-dormant-candidate',asset_id='synthetic-sim-dormant')
   report_ingest.save(app.connect,1,report)
-  baseline.update(watch_id='sim-dormant',report_id=report['report_id'],candidate_id='sim-dormant-candidate')
+  baseline.update(watch_id='sim-dormant',report_id=report['report_id'],candidate_id='sim-dormant-candidate',asset_id='synthetic-sim-dormant')
   engine.create(app.connect,1,baseline,start)
   self.assertEqual(missing_claims(900),2)
   dormant=engine.item(app.connect,1,baseline['watch_id'],True)['session']
@@ -1987,7 +1992,8 @@ class HotWatch(unittest.TestCase):
   self.assertEqual(engine.reconcile_candidates(app.connect,at),1)
   job=engine.claim(app.connect,at,baseline['watch_id'])
   self.assertIsNotNone(job)
-  result=engine.ingest(app.connect,1,baseline['watch_id'],True,tick(at),at,lease=job['lease_owner'])
+  sample=tick(at);sample['asset_id']=baseline['asset_id']
+  result=engine.ingest(app.connect,1,baseline['watch_id'],True,sample,at,lease=job['lease_owner'])
   self.assertNotIn(result['calculation']['signal'],('BUY','SELL'))
   self.assertEqual(engine.reconcile_candidates(app.connect,end),2)
   self.assertIsNone(engine.claim(app.connect,end,baseline['watch_id']))
