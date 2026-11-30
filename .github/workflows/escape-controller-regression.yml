@@ -132,6 +132,8 @@ jobs:
               tests.update(extra | views)
               if full:
                   tests.update({'tests/test_realized_statistics.py','tests/test_statistics_desktop_review.cjs','tests/test_statistics_diagnostic.cjs','tests/test_statistics_diagnostic.py','tests/test_statistics_dkk.py','tests/test_statistics_gateway_reuse.py','tests/test_statistics_missing_cost.cjs','tests/test_statistics_missing_cost.py','tests/test_statistics_origins.py','tests/test_statistics_ui.cjs','tests/browser_statistics_background.py','tests/browser_statistics_desktop_accept.py','tests/browser_statistics_integration.py','tests/browser_statistics_missing_cost.py','tests/browser_statistics_ring_center.py','tests/test_portfolio_value_chart.py'})
+          if full and Path('release_approval.py').is_file():
+              tests.update({'tests/test_release_approval.py','tests/test_nordicway_app_release.py','tests/test_web_push.py','tests/test_app.py','tests/browser_release_approval.py'})
           if full and Path('polymarket_intelligence.py').is_file():
               tests.update({'tests/test_polymarket_intelligence.py','tests/test_mcp_reports.py','tests/browser_report_ingest.py'})
           print('Focused regression paths:', sorted(tests), flush=True)

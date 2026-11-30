@@ -19,6 +19,37 @@ class Workflow(unittest.TestCase):
   status=r.status;c.close();return status,body
  def login(self):
   self.assertEqual(self.request('login',{'password':'test-password-long-enough'})[0],200);self.csrf=self.request('session')[1]['csrf']
+ def test_release_approval_requires_owner_session_csrf_and_exact_version(self):
+  import release_approval
+  self.assertEqual(self.request('admin/release-approval')[0],401)
+  self.login()
+  candidate=release_approval.prepare(app.connect,'a'*40,'Test version',1)
+  self.assertEqual(self.request('admin/release-approval')[1]['candidate']['id'],candidate['id'])
+  with app.connect() as c:
+   c.execute("INSERT INTO users(username,salt,hash,role,active) VALUES('otheradmin',?,?,'admin',1)",('11'*16,app.password_hash('other-password-long-enough','11'*16)))
+  owner_cookie,owner_csrf=self.cookie,self.csrf
+  self.cookie='';self.assertEqual(self.request('login',{'username':'otheradmin','password':'other-password-long-enough'})[0],200);self.csrf=self.request('session')[1]['csrf']
+  self.assertEqual(self.request('admin/release-approval')[0],403)
+  self.assertEqual(self.request('admin/release-approval',{'id':candidate['id'],'sha':candidate['sha']})[0],403)
+  self.cookie,self.csrf=owner_cookie,owner_csrf
+  self.assertEqual(self.request('admin/release-approval',{'id':candidate['id'],'sha':candidate['sha']},False)[0],403)
+  self.assertEqual(self.request('admin/release-approval',{'id':candidate['id'],'sha':'b'*40})[0],409)
+  status,result=self.request('admin/release-approval',{'id':candidate['id'],'sha':candidate['sha']})
+  self.assertEqual(status,200);self.assertEqual(result['status'],'approved');self.assertFalse(result['deployment_started'])
+  self.assertEqual(self.request('admin/release-approval',{'id':candidate['id'],'sha':candidate['sha']})[0],409)
+  self.assertEqual(release_approval.claim(app.connect,candidate['id'],candidate['sha'])['status'],'claimed')
+  with self.assertRaisesRegex(ValueError,'approval_unavailable'):
+   release_approval.claim(app.connect,candidate['id'],candidate['sha'])
+ def test_release_notification_follows_displayed_candidate_when_candidate_changes(self):
+  self.login()
+  old={'id':'old','sha':'a'*40,'summary':'Old','status':'pending'}
+  new={'id':'new','sha':'b'*40,'summary':'New'}
+  with patch('release_approval.current',return_value=old),patch('release_approval.pending',return_value=new),patch('web_push.release_notification_status',return_value={'sent':2,'failed':0}) as status:
+   code,body=self.request('admin/release-approval')
+  self.assertEqual(code,200)
+  self.assertEqual(body['candidate']['id'],'new')
+  self.assertEqual(body['notification']['sent'],2)
+  self.assertEqual(status.call_args.args[2],'new')
  def test_journal_execution_provenance(self):
   import journal_projection
   now=datetime(2025,1,8,12,tzinfo=timezone.utc)
