@@ -16,8 +16,11 @@ window.SectorUI=(()=>{
  }
  function plutoFx(currency){
   const rows=data?.dashboard?.positions||[],reference=Date.parse(data?.dashboard?.snapshot_at||'');if(!Number.isFinite(reference)||Date.now()-reference<0||Date.now()-reference>86400000)return null;const rates=[];
-  for(const row of rows){if(row.verification==='last_known')continue;const observed=Date.parse(row.snapshot_at||'');if(!Number.isFinite(observed)||Math.abs(reference-observed)>900000)continue;const foreign=row.original_value||row.raw?.value,local=row.raw?.value_in_portfolio_currency;if(foreign?.currency!==currency||local?.currency!=='DKK')continue;const a=number(foreign.amount),b=number(local.amount);if(a!==null&&b!==null&&a>0&&b>0)rates.push(b/a)}
-  if(!rates.length)return null;rates.sort((a,b)=>a-b);if(rates.at(-1)/rates[0]>1.05)return null;const mid=Math.floor(rates.length/2);return rates.length%2?rates[mid]:(rates[mid-1]+rates[mid])/2
+  for(const row of rows){if(row.verification==='last_known')continue;const observed=Date.parse(row.snapshot_at||'');if(!Number.isFinite(observed)||Math.abs(reference-observed)>900000)continue;const foreign=row.original_value||row.raw?.value,local=row.raw?.value_in_portfolio_currency;if(foreign?.currency!==currency||local?.currency!=='DKK')continue;const a=number(foreign.amount),b=number(local.amount);if(!(a>0&&b>0))continue;
+   const rate=b/a;if(Number.isFinite(rate)&&rate>0)rates.push(rate)
+  }
+  if(!rates.length)return null;rates.sort((a,b)=>a-b);if(rates.at(-1)/rates[0]>1.05)return null;const mid=Math.floor(rates.length/2);const median=rates.length%2?rates[mid]:(rates[mid-1]+rates[mid])/2;
+  return Number.isFinite(median)&&median>0?median:null
  }
  function fxInfo(currency){if(typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency))return null;if(currency==='DKK')return {rate:1,source:'DKK'};const fx=data?.fx,age=fx?.source_date?Date.now()-Date.parse(fx.source_date+'T00:00:00Z'):NaN;if(age>=0&&age<=7*864e5){const rates=fx.rates||{},from=currency==='EUR'?1:number(rates[currency]),to=number(rates.DKK);if(from>0&&to>0){
    const rate=to/from;
@@ -70,9 +73,19 @@ window.SectorUI=(()=>{
   const observations=[];
   for(const a of accounts)if(a.cash_status==='available'&&Array.isArray(a.cash_accounts))observations.push(a.snapshot_at);
   for(const row of scopedRows())if(converted(row.value)!==null)observations.push(row.snapshot_at);
-  const times=observations.map(v=>typeof v==='string'?Date.parse(v):NaN),valid=times.filter(Number.isFinite);
   if(!observations.length)return '';
-  const unknown=times.length!==valid.length;
+  const now=Date.now(),valid=[];
+  for(const value of observations){
+   const match=typeof value==='string'&&/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}(?::\d{2}(?:\.(\d+))?)?(?:Z|[+-]\d{2}:?\d{2})$/i.exec(value);
+   if(!match)continue;
+   const time=Date.parse(value);
+   if(!Number.isFinite(time)||time>now)continue;
+   // ISO snapshots can carry finer precision than Date.parse retains.
+   if(time===now&&/[1-9]/.test((match[2]||'').slice(3)))continue;
+   // Date.parse normalizes impossible calendar dates such as February 30.
+   if(new Date(match[1]+'T00:00:00Z').toISOString().slice(0,10)===match[1])valid.push(time);
+  }
+  const unknown=observations.length!==valid.length;
   if(!valid.length)return 'Tidspunktet for fordelingen er ukendt.';
   const oldest=Math.min(...valid),newest=Math.max(...valid);
   let note='Fordelingens datagrundlag: '+(oldest===newest?'opdateret '+stamp(oldest/1000):'ældste '+stamp(oldest/1000)+' · seneste '+stamp(newest/1000));
