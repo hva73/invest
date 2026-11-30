@@ -94,6 +94,8 @@ def init():
             c.execute(f'CREATE INDEX IF NOT EXISTS {table}_owner ON {table}(user_id)')
             c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_require_owner BEFORE INSERT ON {table} WHEN NEW.user_id IS NULL BEGIN SELECT RAISE(ABORT, 'Owner required'); END")
         c.execute('CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires REAL NOT NULL)')
+        import release_approval
+        release_approval.init(c)
         c.execute('CREATE TABLE IF NOT EXISTS login_failures(address TEXT NOT NULL, created REAL NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS invitations(token_hash TEXT PRIMARY KEY, created_by INTEGER NOT NULL REFERENCES users(id), expires REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0)')
         c.execute("CREATE TABLE IF NOT EXISTS connections(user_id INTEGER PRIMARY KEY REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'pluto', status TEXT NOT NULL, requested TEXT NOT NULL)")
@@ -278,6 +280,15 @@ class Handler(BaseHTTPRequestHandler):
             s=self.session()
             if not s: return self.send(401,{'error':'Log ind først'})
             user_id=s['user_id']
+            if self.path=='/api/admin/release-approval':
+                if s['role']!='admin' or s['username']!='owner':return self.send(403,{'error':'Kun ejeren kan godkende opdateringer'})
+                import release_approval
+                import web_push
+                current=release_approval.current(connect,user_id)
+                candidate=release_approval.pending(connect,user_id)
+                displayed=candidate or current
+                notification=web_push.release_notification_status(connect,user_id,displayed['id']) if displayed else None
+                return self.send(200,{'candidate':candidate,'current':current,'notification':notification})
             if self.path=='/api/push/config':
                 import web_push
                 return self.send(200,web_push.config(connect,user_id))
@@ -368,6 +379,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/sector-intelligence':
                 import sector_intelligence
                 return self.send(200,sector_intelligence.read(connect,user_id))
+            if self.path=='/api/realized-statistics':
+                import realized_statistics
+                try:result=realized_statistics.read(connect,user_id)
+                except realized_statistics.StatisticsUnavailable as error:
+                    return self.send(503,{'error':'Handelshistorikken kunne ikke hentes. Prøv igen.','diagnostic':error.category})
+                except Exception:
+                    return self.send(500,{'error':'Handelshistorikken kunne ikke hentes. Prøv igen.','diagnostic':'UNEXPECTED'})
+                return self.send(200,result)
             if self.path=='/api/state':
                 import portfolios
                 with connect() as c:
@@ -390,8 +409,8 @@ class Handler(BaseHTTPRequestHandler):
         if not path:return self.send(404,{'error':'Ikke fundet'})
         kind={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.json':'application/manifest+json','.svg':'image/svg+xml'}[Path(path).suffix]
         body=(ROOT/'static'/path).read_bytes()
-        if path=='style.css':body+=b'\n'+(ROOT/'static/desktop-experience.css').read_bytes()
-        if path=='app.js':body=(ROOT/'static/sector-ui.js').read_bytes()+b'\n'+(ROOT/'static/journal-ui.js').read_bytes()+b'\n'+(ROOT/'static/dashboard-ui.js').read_bytes()+b'\n'+(ROOT/'static/candidate-ui.js').read_bytes()+b'\n'+(ROOT/'static/engine-ui.js').read_bytes()+b'\n'+(ROOT/'static/intel-ui.js').read_bytes()+b'\n'+(ROOT/'static/position-ui.js').read_bytes()+b'\n'+(ROOT/'static/overview-ui.js').read_bytes()+b'\n'+(ROOT/'static/market-ui.js').read_bytes()+b'\n'+(ROOT/'static/report-ui.js').read_bytes()+b'\n'+(ROOT/'static/trade-ui.js').read_bytes()+b'\n'+body
+        if path=='style.css':body+=b'\n'+(ROOT/'static/desktop-experience.css').read_bytes()+b'\n'+(ROOT/'static/statistics.css').read_bytes()
+        if path=='app.js':body=(ROOT/'static/statistics-ui.js').read_bytes()+b'\n'+(ROOT/'static/sector-ui.js').read_bytes()+b'\n'+(ROOT/'static/journal-ui.js').read_bytes()+b'\n'+(ROOT/'static/dashboard-ui.js').read_bytes()+b'\n'+(ROOT/'static/candidate-ui.js').read_bytes()+b'\n'+(ROOT/'static/engine-ui.js').read_bytes()+b'\n'+(ROOT/'static/intel-ui.js').read_bytes()+b'\n'+(ROOT/'static/position-ui.js').read_bytes()+b'\n'+(ROOT/'static/overview-ui.js').read_bytes()+b'\n'+(ROOT/'static/market-ui.js').read_bytes()+b'\n'+(ROOT/'static/report-ui.js').read_bytes()+b'\n'+(ROOT/'static/trade-ui.js').read_bytes()+b'\n'+body
         if self.path=='/demo':
             body=body.replace(b'<body>',b'<body class="demo-mode"><div class="demo-banner" role="status"><span>DEMO \xc2\xb7 Fiktive data</span><a href="/">Afslut demo / Log ind</a></div>',1).replace(b'<link rel="manifest" href="/manifest.json">',b'').replace(b'<script src="/app.js" defer></script>',b'<script src="/demo-data.js"></script><script src="/demo-app.js" defer></script>')
         if self.path=='/demo-app.js':
@@ -453,6 +472,12 @@ class Handler(BaseHTTPRequestHandler):
             if not s:return self.send(401,{'error':'Log ind først'})
             if not hmac.compare_digest(self.headers.get('X-CSRF-Token',''),s['csrf']):return self.send(403,{'error':'Ugyldigt sikkerhedstoken'})
             user_id=s['user_id']
+            if self.path=='/api/admin/release-approval':
+                if s['role']!='admin' or s['username']!='owner':return self.send(403,{'error':'Kun ejeren kan godkende opdateringer'})
+                import release_approval
+                try:result=release_approval.approve(connect,data.get('id'),data.get('sha'),user_id)
+                except ValueError:return self.send(409,{'error':'Opdateringen er udløbet eller ændret. Hent den aktuelle version igen.'})
+                return self.send(200,{**result,'deployment_started':False})
             if self.path=='/api/admin/reset-password':
                 if s['role']!='admin':return self.send(403,{'error':'Kun administratoren kan ændre brugerens adgangskode'})
                 if self.throttled():return self.send(429,{'error':'Prøv igen om fem minutter'})

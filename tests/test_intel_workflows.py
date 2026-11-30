@@ -1,5 +1,5 @@
 """V2.2 synthetic acceptance scenarios. All databases are disposable."""
-import copy,hashlib,json,tempfile,unittest
+import copy,hashlib,json,sqlite3,tempfile,unittest
 from unittest.mock import patch
 import app,report_ingest,report_validation,mcp_reports,intel_workflows as flow,report_v2
 from test_position_reports import full_positions
@@ -14,6 +14,157 @@ def merc_report(mode=False):
 
 def observation(report=None,oid='SYNTHETIC-MERC-OBS-1',at='2026-11-03T10:05:00Z'):
  r=report or merc_report();return {'observation_id':oid,'report_id':r['report_id'],'candidate_id':r['candidates'][0]['candidate_id'],'is_test':r['is_test'],'observed_at':at,'deadline':'2099-11-03T11:00:00Z','instrument':{'ticker':'MERC','exchange':'NASDAQ','asset_id':'synthetic-MERC'},'market':{'price':{'amount':'7.5','currency':'USD'},'price_at':at,'bid':{'amount':'7.4','currency':'USD'},'bid_at':at,'ask':{'amount':'7.6','currency':'USD'},'ask_at':at,'spread':{'amount':'0.2','currency':'USD'},'spread_percent':'2.6667','volume':'1000','volume_at':at,'volume_basis':'session cumulative · synthetic','intraday_percent':'1.5','momentum':'unknown','venue':'SYNTHETIC','feed_type':'synthetic fixture','delay_seconds':None,'verification':'verified','price_source':'pluto','source_ids':['synthetic-source']},'recent_trades':[],'decision':None,'next_trigger':'Syntetisk nyhedskontrol','position_ref':{'portfolio_id':'test-main','position_id':'test-main.TSLA'},'order_ids':['synthetic-merc-stop'],'position_action':None,'sources':copy.deepcopy(r['sources']),'note':'KUN SYNTETISK ACCEPTTEST I MIDLERTIDIG DATABASE. Ingen reel MERC-kurs eller handel.'}
+
+class CandidateReportReads(unittest.TestCase):
+    @staticmethod
+    def measure(db, read):
+        # Count actual UTF-8 text crossing SQLite's result boundary and the input
+        # to Python's real JSON decoder. No timing or estimated report sizes.
+        transferred = decoded = 0
+        loads = json.loads
+
+        def transfer(raw):
+            nonlocal transferred
+            transferred += len(raw)
+            return raw.decode()
+
+        def decode(raw):
+            nonlocal decoded
+            decoded += len(raw.encode())
+            return loads(raw)
+
+        factory = db.text_factory
+        try:
+            db.text_factory = transfer
+            with patch.object(json, 'loads', decode):
+                rows = read()
+            return rows, transferred, decoded
+        finally:
+            db.text_factory = factory
+
+    @staticmethod
+    def original_endpoints(db, owner, mode, ids):
+        query = ('SELECT r.payload,r.received FROM report_candidate_links l '
+                 'JOIN ingested_reports r ON r.id=l.report_row_id '
+                 'WHERE l.user_id=? AND l.is_test=? AND l.candidate_id=? ')
+        rows = {}
+        for cid in ids:
+            args = (owner, mode, cid)
+            latest = db.execute(query + 'ORDER BY l.generated DESC,r.id DESC LIMIT 1', args).fetchone()
+            oldest = db.execute(query + 'ORDER BY l.generated,r.id LIMIT 1', args).fetchone()
+            last, first = json.loads(latest['payload']), json.loads(oldest['payload'])
+            candidate = next(x for x in last['candidates'] if x['candidate_id'] == cid)
+            initial = next(x for x in first['candidates'] if x['candidate_id'] == cid)
+            rows[cid] = (candidate, first['generated_at'], initial['market']['price'],
+                         last['report_id'], latest['received'], last['generated_at'],
+                         last.get('data_quality', {}).get('status', 'unknown'))
+        return rows
+
+    def setUp(self):
+        db = sqlite3.connect(':memory:')
+        self.db = db
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('CREATE TABLE users(id INTEGER PRIMARY KEY)')
+        report_ingest.init(db)
+        self.ids = [f'candidate-{i:02d}' for i in range(60)]
+        for owner in range(1, 101):
+            db.execute('INSERT INTO users VALUES(?)', (owner,))
+            for mode in (False, True):
+                # Interleaved insertion order exercises both timestamp and row-ID ties.
+                for version, hour in enumerate((11, 10, 11, 10)):
+                    at = f'2026-11-03T{hour}:00:00Z'
+                    rid = f'shared-{int(mode)}-{version}'
+                    members = self.ids if version == 2 else self.ids[:-1]
+                    candidates = [
+                        dict(candidate_id=cid, ticker=cid, market=dict(
+                            verification='verified', as_of=at, price=dict(
+                                amount=f'{owner}.{int(mode)}{version}{i:02d}', currency='DKK')))
+                        for i, cid in enumerate(members)]
+                    report = dict(report_id=rid, generated_at=at, candidates=candidates)
+                    if mode:
+                        report['data_quality'] = {'status': 'mixed'}
+                    payload = flow.canonical(report)
+                    epoch = flow.stamp(at).timestamp()
+                    row_id = db.execute(
+                        'INSERT INTO ingested_reports(user_id,is_test,report_id,received,payload,digest,generated_epoch,report_type) '
+                        'VALUES(?,?,?,?,?,?,?,?)',
+                        (owner, mode, rid, at, payload, hashlib.sha256(payload.encode()).hexdigest(),
+                         epoch, 'radar')).lastrowid
+                    db.executemany('INSERT INTO report_candidate_links VALUES(?,?,?,?,?)',
+                                   ((owner, mode, cid, row_id, epoch) for cid in members))
+
+    def test_shared_reports_reduce_transfer_and_decode_with_identical_endpoints(self):
+        db, ids = self.db, self.ids
+        fields = ('candidate', 'first_seen', 'first_price', 'report_id', 'received', 'generated_at', 'quality')
+        for owner in range(1, 101):
+            for mode in (False, True):
+                with self.subTest(owner=owner, mode=mode):
+                    expected, old_transfer, old_decode = self.measure(
+                        db, lambda: self.original_endpoints(db, owner, mode, ids))
+                    rows, transfer, decode = self.measure(
+                        db, lambda: flow.candidates(db, owner, mode, include_history_market=False))
+                    self.assertEqual([row['candidate']['candidate_id'] for row in rows], ids)
+                    for cid, row in zip(ids, rows):
+                        self.assertEqual(tuple(row[field] for field in fields), expected[cid])
+                    self.assertLess(transfer, old_transfer)
+                    self.assertLess(decode, old_decode)
+                    # The last candidate has only one snapshot. Its opening price
+                    # remains independent of its current price in the returned view.
+                    self.assertIsNot(rows[-1]['first_price'], rows[-1]['candidate']['market']['price'])
+                    self.assertEqual(flow.candidates(db, owner, mode, 'absent'), [])
+
+    def test_inconsistent_link_cannot_supply_history_fallback_or_reset_membership(self):
+        db = self.db
+        def add_report(owner, mode, rid, cid, at, amount):
+            market = dict(verification='verified', as_of=at,
+                          price=dict(amount=amount, currency='DKK'))
+            payload = flow.canonical(dict(report_id=rid, generated_at=at,
+                                          candidates=[dict(candidate_id=cid, ticker=cid, market=market)]))
+            epoch = flow.stamp(at).timestamp()
+            row_id = db.execute(
+                'INSERT INTO ingested_reports(user_id,is_test,report_id,received,payload,digest,generated_epoch,report_type) '
+                'VALUES(?,?,?,?,?,?,?,?)',
+                (owner, int(mode), rid, at, payload, hashlib.sha256(payload.encode()).hexdigest(),
+                 epoch, 'radar')).lastrowid
+            return row_id, epoch
+
+        for mode in (False, True):
+            with self.subTest(mode=mode):
+                cid = 'candidate-00'
+                expected = flow.candidates(db, 1, mode, cid)[0]['latest_verified_market']
+                seen = flow.candidate_currentness(db, 1, mode, cid,
+                    at=flow.stamp('2026-11-04T00:00:00Z'), report_fallback=True)
+                for owner, foreign_mode in ((2, mode), (1, not mode)):
+                    rid = f'bad-{int(mode)}-{owner}-{int(foreign_mode)}'
+                    row_id, epoch = add_report(owner, foreign_mode, rid, cid,
+                                               '2026-11-03T23:00:00Z', '999')
+                    db.execute('INSERT INTO report_candidate_links VALUES(?,?,?,?,?)',
+                               (1, int(mode), cid, row_id, epoch))
+                self.assertEqual(flow.candidates(db, 1, mode, cid)[0]['latest_verified_market'], expected)
+                self.assertEqual(flow.candidate_currentness(db, 1, mode, cid,
+                    at=flow.stamp('2026-11-04T00:00:00Z'), report_fallback=True), seen)
+
+        cid = 'new-after-reset'
+        bad_id, bad_epoch = add_report(2, False, 'foreign-old', cid,
+                                      '2026-11-03T09:00:00Z', '999')
+        db.execute('INSERT INTO report_candidate_links VALUES(?,?,?,?,?)',
+                   (1, 0, cid, bad_id, bad_epoch))
+        self.assertEqual(flow.candidates(db, 1, False, cid), [])
+        self.assertEqual(flow.candidate_currentness(db, 1, False, cid,
+            at=flow.stamp('2026-11-04T00:00:00Z'), report_fallback=True)['status'], 'UNKNOWN')
+        db.execute('INSERT INTO radar_resets VALUES(?,?,?)',
+                   (1, bad_id, '2026-11-03T12:00:00Z'))
+        own_id, own_epoch = add_report(1, False, 'own-new', cid,
+                                      '2026-11-03T13:00:00Z', '10')
+        db.execute('INSERT INTO report_candidate_links VALUES(?,?,?,?,?)',
+                   (1, 0, cid, own_id, own_epoch))
+        rows = flow.candidates(db, 1, False)
+        self.assertIn(cid, [row['candidate']['candidate_id'] for row in rows])
+        self.assertEqual([row for row in rows if row['candidate']['candidate_id'] == cid][0]['first_price']['amount'], '10')
+        self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+
 
 class Workflows(unittest.TestCase):
  def setUp(self):
@@ -130,6 +281,62 @@ class Workflows(unittest.TestCase):
   with patch('mcp_client.MCP',side_effect=AssertionError('Broker must not be accessed')):
    result=mcp_reports.rpc(app.connect,identity,{'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'record_hot_watch','arguments':args}})[1]['result'];self.assertFalse(result['isError']);self.assertTrue(result['structuredContent']['ok'])
   names={t['name'] for t in mcp_reports.tools('reports:read')};self.assertIn('get_hot_watch',names);self.assertNotIn('record_hot_watch',names)
+
+class OrderQuantities(unittest.TestCase):
+ def test_order_state_requires_report_quantity_format(self):
+  order = dict(status='FILLED', lifecycle='filled', filled_quantity='1', requested_quantity='1')
+  for field in ('filled_quantity', 'requested_quantity'):
+   for value in ('NaN', 'sNaN', 'Infinity', '-Infinity', '-1', '1e0', ' 1', '1_0',
+                 '9' * 19, '0.' + '1' * 13, True, 1, 1.0, [], {}):
+    with self.subTest(field=field, value=value):
+     expected = 'Ukendt status' if field == 'filled_quantity' else 'Fyldning oplyst · slutstatus ukendt'
+     self.assertEqual(flow.order_state({**order, field: value}), expected)
+  for filled, requested, status, expected in (
+      (None, '1', 'CANCELLED', 'Annulleret'),
+      ('0', '1', 'EXPIRED', 'Udløbet'),
+      ('NaN', '1', 'REJECTED', 'Afvist'),
+      ('1', None, 'FILLED', 'Fyldning oplyst · slutstatus ukendt'),
+      ('0.5', 'NaN', 'ACCEPTED', 'Fyldning oplyst · slutstatus ukendt'),
+      ('0.5', True, 'CANCELLED', 'Fyldning oplyst · slutstatus ukendt'),
+      ('0.5', '1e0', 'EXPIRED', 'Fyldning oplyst · slutstatus ukendt'),
+      ('999999999999999999.000000000001', '999999999999999999.000000000002', 'CANCELLED', 'Delvist udført'),
+      ('1.000000000000', '1', 'FILLED', 'Fuldt udført')):
+   with self.subTest(filled=filled, requested=requested, status=status):
+    self.assertEqual(flow.order_state(dict(order, filled_quantity=filled, requested_quantity=requested,
+                                           status=status)), expected)
+
+ def test_watch_projects_archived_order_quantities_without_changing_evidence(self):
+  report = merc_report(mode=True)
+  template = report['orders'][0]
+  cases = [
+      ('nan', 'NaN', '1', 'EXPIRED', 'Udløbet'),
+      ('infinite', 'Infinity', 'Infinity', 'FILLED', 'Ukendt status'),
+      ('boolean', True, '1', 'ACCEPTED', 'Accepteret / aktiv · ingen bekræftet fyldning'),
+      ('partial', '0.5', '1', 'CANCELLED', 'Delvist udført'),
+      ('unknown_requested', '0.5', 'NaN', 'ACCEPTED', 'Fyldning oplyst · slutstatus ukendt'),
+      ('full', '1.00', '1', 'FILLED', 'Fuldt udført'),
+  ]
+  report['orders'] = [dict(template, order_id=oid, filled_quantity=filled, requested_quantity=requested,
+                           status=status, lifecycle='filled') for oid, filled, requested, status, _ in cases]
+  # Seed a historical payload directly in the disposable DB, bypassing current ingest validation.
+  payload = flow.canonical(report)
+  c = sqlite3.connect(':memory:')
+  self.addCleanup(c.close)
+  c.row_factory = sqlite3.Row
+  report_ingest.init(c)
+  with c:
+   c.execute('INSERT INTO ingested_reports(user_id,report_id,received,payload,digest,is_test,generated_epoch,report_type) '
+             'VALUES(?,?,?,?,?,?,?,?)', (1, report['report_id'], AT, payload, hashlib.sha256(payload.encode()).hexdigest(),
+                                         1, flow.stamp(AT).timestamp(), report['report_type']))
+  observed = observation(report)
+  observed['order_ids'] = [order['order_id'] for order in report['orders']]
+  self.assertEqual(flow.record(lambda: c, 1, observed)[0], 201)
+  before = c.total_changes
+  orders = flow.watch(lambda: c, 1, is_test=True)['groups'][0]['orders']
+  displayed = {o['order_id']: o for o in orders}
+  for order, case in zip(report['orders'], cases):
+   self.assertEqual(displayed[order['order_id']], dict(order, display_status=case[-1], report_id=report['report_id']))
+  self.assertEqual(c.total_changes, before)
 
 class HotWatchHTTP(unittest.TestCase):
  def setUp(self):

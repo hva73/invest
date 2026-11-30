@@ -16,8 +16,11 @@ window.SectorUI=(()=>{
  }
  function plutoFx(currency){
   const rows=data?.dashboard?.positions||[],reference=Date.parse(data?.dashboard?.snapshot_at||'');if(!Number.isFinite(reference)||Date.now()-reference<0||Date.now()-reference>86400000)return null;const rates=[];
-  for(const row of rows){if(row.verification==='last_known')continue;const observed=Date.parse(row.snapshot_at||'');if(!Number.isFinite(observed)||Math.abs(reference-observed)>900000)continue;const foreign=row.original_value||row.raw?.value,local=row.raw?.value_in_portfolio_currency;if(foreign?.currency!==currency||local?.currency!=='DKK')continue;const a=number(foreign.amount),b=number(local.amount);if(a!==null&&b!==null&&a>0&&b>0)rates.push(b/a)}
-  if(!rates.length)return null;rates.sort((a,b)=>a-b);if(rates.at(-1)/rates[0]>1.05)return null;const mid=Math.floor(rates.length/2);return rates.length%2?rates[mid]:(rates[mid-1]+rates[mid])/2
+  for(const row of rows){if(row.verification==='last_known')continue;const observed=Date.parse(row.snapshot_at||'');if(!Number.isFinite(observed)||Math.abs(reference-observed)>900000)continue;const foreign=row.original_value||row.raw?.value,local=row.raw?.value_in_portfolio_currency;if(foreign?.currency!==currency||local?.currency!=='DKK')continue;const a=number(foreign.amount),b=number(local.amount);if(!(a>0&&b>0))continue;
+   const rate=b/a;if(Number.isFinite(rate)&&rate>0)rates.push(rate)
+  }
+  if(!rates.length)return null;rates.sort((a,b)=>a-b);if(rates.at(-1)/rates[0]>1.05)return null;const mid=Math.floor(rates.length/2);const median=rates.length%2?rates[mid]:(rates[mid-1]+rates[mid])/2;
+  return Number.isFinite(median)&&median>0?median:null
  }
  function fxInfo(currency){if(typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency))return null;if(currency==='DKK')return {rate:1,source:'DKK'};const fx=data?.fx,age=fx?.source_date?Date.now()-Date.parse(fx.source_date+'T00:00:00Z'):NaN;if(age>=0&&age<=7*864e5){const rates=fx.rates||{},from=currency==='EUR'?1:number(rates[currency]),to=number(rates.DKK);if(from>0&&to>0){
    const rate=to/from;
@@ -70,9 +73,19 @@ window.SectorUI=(()=>{
   const observations=[];
   for(const a of accounts)if(a.cash_status==='available'&&Array.isArray(a.cash_accounts))observations.push(a.snapshot_at);
   for(const row of scopedRows())if(converted(row.value)!==null)observations.push(row.snapshot_at);
-  const times=observations.map(v=>typeof v==='string'?Date.parse(v):NaN),valid=times.filter(Number.isFinite);
   if(!observations.length)return '';
-  const unknown=times.length!==valid.length;
+  const now=Date.now(),valid=[];
+  for(const value of observations){
+   const match=typeof value==='string'&&/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}(?::\d{2}(?:\.(\d+))?)?(?:Z|[+-]\d{2}:?\d{2})$/i.exec(value);
+   if(!match)continue;
+   const time=Date.parse(value);
+   if(!Number.isFinite(time)||time>now)continue;
+   // ISO snapshots can carry finer precision than Date.parse retains.
+   if(time===now&&/[1-9]/.test((match[2]||'').slice(3)))continue;
+   // Date.parse normalizes impossible calendar dates such as February 30.
+   if(new Date(match[1]+'T00:00:00Z').toISOString().slice(0,10)===match[1])valid.push(time);
+  }
+  const unknown=observations.length!==valid.length;
   if(!valid.length)return 'Tidspunktet for fordelingen er ukendt.';
   const oldest=Math.min(...valid),newest=Math.max(...valid);
   let note='Fordelingens datagrundlag: '+(oldest===newest?'opdateret '+stamp(oldest/1000):'ældste '+stamp(oldest/1000)+' · seneste '+stamp(newest/1000));
@@ -90,7 +103,29 @@ window.SectorUI=(()=>{
  function groups(){const rows=scopedRows(),group={};for(const row of rows){const a=row.sector_intelligence||{},key=a.sector||'Ikke klassificeret';const g=group[key]||(group[key]={name:key,rows:[],value:0,pnl:0,cost:0,nv:0,np:0,nc:0,valueEstimated:false,pnlEstimated:false});g.rows.push(row);const v=converted(row.value),p=converted(row.unrealized),c=converted(row.cost_basis);if(v!==null){g.value+=v;g.nv++;g.valueEstimated=g.valueEstimated||isCurrencyEstimate(row.value)}if(p!==null){g.pnl+=p;g.np++;g.pnlEstimated=g.pnlEstimated||isCurrencyEstimate(row.unrealized)||Boolean(row.unrealized_estimated)}if(c!==null&&c>0){g.cost+=c;g.nc++}}for(const g of Object.values(group))g.percent=sectorPercent(g.rows);return Object.values(group).sort((a,b)=>a.percent==null?(b.percent==null?0:1):b.percent==null?-1:b.percent.value-a.percent.value)}
  function changes(row){if(period==='all')return null;const a=row.series||[];if(a.length<2)return null;const last=a[a.length-1],days=period==='1'?1:Number(period);let first;if(period==='1')first=a[a.length-2];else{const target=Date.parse(last.date+'T00:00Z')-days*864e5;first=[...a].reverse().find(x=>Date.parse(x.date+'T00:00Z')<=target)}if(!first||!first.close)return null;return {value:(last.close/first.close-1)*100,from:first.date,to:last.date}}
  function chart(series){if(!series||series.length<2)return '<p class="muted">Der er endnu ikke nok faktiske observationer til en graf.</p>';const values=series.map(x=>x.close),min=Math.min(...values),max=Math.max(...values),span=max-min||1;const points=values.map((v,i)=>`${(i/(values.length-1)*100).toFixed(2)},${(90-(v-min)/span*80).toFixed(2)}`).join(' ');return `<svg class="sector-chart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Historisk udvikling fra ${txt(displayDate(series[0].date))} til ${txt(displayDate(series[series.length-1].date))}"><polyline fill="none" vector-effect="non-scaling-stroke" stroke="currentColor" stroke-width="2" points="${points}"/></svg><div class="sector-chart-axis"><span>${txt(displayDate(series[0].date))}</span><span>${txt(displayDate(series[series.length-1].date))}</span></div>`}
- function holdingHistory(focus){if(scope==='all'||scopeIds()?.size>1)return '<p class="muted">Samlet sektorhistorik vises, når sammenlignelige observationer for alle positionerne er tilgængelige.</p>';const ids=new Set(focus.rows.map(r=>r.asset_id)),cut=period==='all'?0:Date.now()-Number(period)*864e5;const points=[];for(const snap of data.history||[]){if(String(snap.portfolio_id)!==scope||Date.parse(snap.observed)<cut)continue;const rows=(snap.positions||[]).filter(x=>ids.has(x.asset_id));if(!rows.length)continue;let sum=0,valid=true;for(const r of rows){const m=r.value_in_portfolio_currency?.currency==='DKK'?r.value_in_portfolio_currency:r.value;if(m?.currency!=='DKK'||number(m.amount)===null){valid=false;break}sum+=Number(m.amount)}if(valid)points.push({date:snap.observed.slice(0,16).replace('T',' '),close:sum})}return '<h3>Registreret sektorværdi</h3>'+chart(points)+'<p class="muted">Kun faktiske DKK-snapshots; udvalg følger de nuværende positioner. Ændringer kan skyldes handler og er ikke afkast.</p>'}
+ function holdingHistory(focus){
+  if(scope==='all'||scopeIds()?.size>1)return '<p class="muted">Samlet sektorhistorik vises, når sammenlignelige observationer for alle positionerne er tilgængelige.</p>';
+  const ids=new Set(focus.rows.map(r=>r.asset_id));
+  const now=Date.now(),cut=period==='all'?0:now-Number(period)*864e5;
+  const points=[];
+  for(const snap of data.history||[]){
+   if(String(snap.portfolio_id)!==scope||typeof snap.observed!=='string')continue;
+   const observed=Date.parse(snap.observed);
+   if(!Number.isFinite(observed)||observed<cut||observed>now)continue;
+   const rows=(snap.positions||[]).filter(row=>row.asset_id&&ids.has(row.asset_id));
+   if(!rows.length||rows.length!==ids.size||new Set(rows.map(row=>row.asset_id)).size!==ids.size)continue;
+   let sum=0;
+   for(const row of rows){
+    const money=row.value_in_portfolio_currency?.currency==='DKK'?row.value_in_portfolio_currency:row.value;
+    const value=money?.currency==='DKK'?number(money.amount):null;
+    if(value===null){sum=NaN;break}
+    sum+=value;
+   }
+   if(Number.isFinite(sum))points.push({date:snap.observed.slice(0,16).replace('T',' '),close:sum,epoch:observed})
+  }
+  points.sort((a,b)=>a.epoch-b.epoch);
+  return '<h3>Registreret sektorværdi</h3>'+chart(points)+'<p class="muted">Kun faktiske DKK-snapshots; udvalg følger de nuværende positioner. Ændringer kan skyldes handler og er ikke afkast.</p>'
+ }
  const palette=['#63d9bc','#78b7fa','#c9a5f7','#f3ba7c','#78c5c5','#ef8fa3','#cadb92','#9aacf5','#dbbbdf','#a7bbc4'];
  const share=n=>new Intl.NumberFormat('da-DK',{maximumFractionDigits:1}).format(n)+' %';
  function donut(gs,total,partial=false){
