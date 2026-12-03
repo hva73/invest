@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release": "ESCAPE 2.0 · samlet release",
-  "updated_at": "2026-11-30T09:40:00Z",
+  "updated_at": "2026-12-03T15:07:38Z",
   "milestones": [
     {
       "id": "stabilization",
@@ -120,7 +120,7 @@
           "id": "replace",
           "title": "Dynamisk kandidatrotation",
           "status": "pending",
-          "evidence": "Planlagt opfølgning.",
+          "evidence": "Planlagt opfølgning.\n03/12 14:59–15:00 CET: authorized read-only installed baseline 3cc0c7be, #268 comment 7380746908: 57 distinct observed sessions (19 holding/exit, 38 discovery; 16 ACTIVE/41 DEGRADED), terminal pagination but open_sessions_complete=false. Fresh heartbeat; sample of 27 recent worker records, observed queue delay 8.03–26.03 s (not p95). Comparator only: no proof of rotation, complete census, common-SHA integration, 100-user resource/disk acceptance or GO.",
           "owner_role": "motor"
         },
         {
@@ -168,7 +168,7 @@
           "id": "baseline",
           "title": "Faktisk måling på hosting",
           "status": "in_progress",
-          "evidence": "#342 integreret 0bcea2b3; faktisk timingprojektion med scoped fixture, ikke live baseline. #14:12 måler SQLite i syntetisk 100-tenant fixture.",
+          "evidence": "#342 integreret 0bcea2b3; faktisk timingprojektion med scoped fixture, ikke live baseline. #14:12 måler SQLite i syntetisk 100-tenant fixture.\n03/12 14:59–15:00 CET: authorized read-only installed baseline 3cc0c7be, #268 comment 7380746908: 57 distinct observed sessions (19 holding/exit, 38 discovery; 16 ACTIVE/41 DEGRADED), terminal pagination but open_sessions_complete=false. Fresh heartbeat; sample of 27 recent worker records, observed queue delay 8.03–26.03 s (not p95). Comparator only: no proof of rotation, complete census, common-SHA integration, 100-user resource/disk acceptance or GO.",
           "owner_role": "data"
         },
         {
