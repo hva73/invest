@@ -74,7 +74,7 @@
           "status": "in_progress",
           "evidence": "#350/#351/#352/#354 tidligere integreret. #355 33b4b1de → 8faa4ed9 (smoke 45899349827, isoleret 5/5 owner cases). #357 85099886 → 111e486c, motor 45901184468; #360 780c26cd → 68007963, motor 45903879690; #361 7b1f1c37 → bfaba494, smoke-only 45903366103; #362 02381859 → 5525176c, motor 45904436540; #363 614869da → 62a63d9c, motor 45905061570. Ikke fuld hostingaccept. #14:38 særskilt ready for mættet minut preflight; gamle terminale reservationer bevaret. #370 e2b278be draft, faktisk motor 45919173166/job 140245530162 PASS; koordinator 4/4 isolerede SQLite WAL scenarier, reviewbevis 7207135660. Ikke integreret/hostingaccept.\n04/12: #370 exact 14291f6b, independent native SQLite 5/5 PASS; provider header exhausted with competing writer reproduces SQLite lock rather than budget denial. Narrow unchanged-header-predicate relocation tested, 28 paired state/result controls, rollover and locked recheck. #370 comment 7406399987; CI 46174986776 motor PASS/UI skipped. Not integrated or hosting acceptance.",
           "owner_role": "data",
-          "updated_at": "2026-11-27T01:16:13Z"
+          "updated_at": "2026-12-04T08:45:01Z"
         },
         {
           "id": "live",
@@ -84,7 +84,7 @@
           "owner_role": "data"
         }
       ],
-      "updated_at": "2026-12-04T04:18:10Z"
+      "updated_at": "2026-12-04T08:45:01Z"
     },
     {
       "id": "candidate_rotation",
