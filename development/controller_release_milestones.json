@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release": "ESCAPE 2.0 · samlet release",
-  "updated_at": "2026-12-04T03:07:34Z",
+  "updated_at": "2026-12-04T04:18:10Z",
   "milestones": [
     {
       "id": "stabilization",
@@ -48,9 +48,9 @@
           "id": "feeds",
           "title": "Genbrug af markedsfeeds",
           "status": "verified",
-          "evidence": "PR #285/#287 integreret. #382 97d51f70 draft: 240/240 isolerede permutationer af faktisk _series helper, evidens 7207543208; CI 45924005879 begge regressionstrin SKIPPED. Ikke integreret/live feed accept. #382 af8efc83→608458bb integreret efter lokal uafhængig review 7207909350; CI 45926868087 smoke-only, separat permutationstest bevaret. #388 c6c7a286 draft, CI 45927397674 smoke-only; samlet sektor/live-feed accept udestår. 28/11: #413 fdc00e16, 3/3 diff hunks uniquely reconcile to actual common 7b86cfb8 with both files byte-identical to donor; independent Python 3/3 tests PASS (25+25 source pairs, 6 ambiguous/legacy sources, 3 controls). Candidate repair for ambiguous other/legacy source values documented 7230412331. Exact CI 45946736754/job 140333036256 actually 403+82+195 unit runs, but focused tests.test_intel_workflows not evidenced. Draft only; common source/native fixture and full feed acceptance still pending.",
+          "evidence": "PR #285/#287 integreret. #382 97d51f70 draft: 240/240 isolerede permutationer af faktisk _series helper, evidens 7207543208; CI 45924005879 begge regressionstrin SKIPPED. Ikke integreret/live feed accept. #382 af8efc83→608458bb integreret efter lokal uafhængig review 7207909350; CI 45926868087 smoke-only, separat permutationstest bevaret. #388 c6c7a286 draft, CI 45927397674 smoke-only; samlet sektor/live-feed accept udestår. 28/11: #413 fdc00e16, 3/3 diff hunks uniquely reconcile to actual common 7b86cfb8 with both files byte-identical to donor; independent Python 3/3 tests PASS (25+25 source pairs, 6 ambiguous/legacy sources, 3 controls). Candidate repair for ambiguous other/legacy source values documented 7230412331. Exact CI 45946736754/job 140333036256 actually 403+82+195 unit runs, but focused tests.test_intel_workflows not evidenced. Draft only; common source/native fixture and full feed acceptance still pending.\n04/12: #388 latest exact 07fed14d, independent native extracted helper tests 6/6 PASS incl 720 permutations, both donor paths reconstruct byte-for-byte; absent from #420/common (same base blobs), no overlap with #382. Evidence https://github.com/hva73/invest/pull/388#issuecomment-7401135077. CI 46175246794 skipped motor/data and UI; full module/common and provider acceptance not proven. Existing scope only; no new generation.",
           "owner_role": "data",
-          "updated_at": "2026-11-27T02:49:00Z"
+          "updated_at": "2026-12-04T04:18:10Z"
         },
         {
           "id": "features",
@@ -84,7 +84,7 @@
           "owner_role": "data"
         }
       ],
-      "updated_at": "2026-11-27T02:49:00Z"
+      "updated_at": "2026-12-04T04:18:10Z"
     },
     {
       "id": "candidate_rotation",
