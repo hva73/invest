@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release": "ESCAPE 2.0 · samlet release",
-  "updated_at": "2026-12-04T06:31:43Z",
+  "updated_at": "2026-12-04T07:36:00Z",
   "milestones": [
     {
       "id": "stabilization",
@@ -517,8 +517,9 @@
           "id": "preflight",
           "title": "20 GB, migration og backup",
           "status": "pending",
-          "evidence": "Verificeres på eksakt release-SHA.",
-          "owner_role": "release"
+          "evidence": "Verificeres på eksakt release-SHA.\n04/12: #372 exact ca483835, native migration/reader regression on 100,000 reports / 100 owners: 303/303 full result comparisons, old snapshot/reopen and idempotent init, integrity/FK PASS; DB +1,347,584 B, WAL 1,359,632 B, measured fixture DB/WAL/SHM 7,081,744 B. https://github.com/hva73/invest/pull/372#issuecomment-7404875820. Existing index + test only, no stale-file overwrite; no hosting quota or actual restore proof.",
+          "owner_role": "release",
+          "updated_at": "2026-12-04T07:36:00Z"
         },
         {
           "id": "ci",
@@ -529,7 +530,7 @@
           "updated_at": "2026-11-30T08:50:00Z"
         }
       ],
-      "updated_at": "2026-12-03T20:04:00Z"
+      "updated_at": "2026-12-04T07:36:00Z"
     },
     {
       "id": "go",
