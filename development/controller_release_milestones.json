@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release": "ESCAPE 2.0 · samlet release",
-  "updated_at": "2026-12-05T06:14:29Z",
+  "updated_at": "2026-12-05T07:02:35Z",
   "milestones": [
     {
       "id": "stabilization",
@@ -120,8 +120,9 @@
           "id": "replace",
           "title": "Dynamisk kandidatrotation",
           "status": "pending",
-          "evidence": "Planlagt opfølgning.\n03/12 14:59–15:00 CET: authorized read-only installed baseline 3cc0c7be, #268 comment 7380746908: 57 distinct observed sessions (19 holding/exit, 38 discovery; 16 ACTIVE/41 DEGRADED), terminal pagination but open_sessions_complete=false. Fresh heartbeat; sample of 27 recent worker records, observed queue delay 8.03–26.03 s (not p95). Comparator only: no proof of rotation, complete census, common-SHA integration, 100-user resource/disk acceptance or GO.",
-          "owner_role": "motor"
+          "evidence": "Planlagt opfølgning.\n03/12 14:59–15:00 CET: authorized read-only installed baseline 3cc0c7be, #268 comment 7380746908: 57 distinct observed sessions (19 holding/exit, 38 discovery; 16 ACTIVE/41 DEGRADED), terminal pagination but open_sessions_complete=false. Fresh heartbeat; sample of 27 recent worker records, observed queue delay 8.03–26.03 s (not p95). Comparator only: no proof of rotation, complete census, common-SHA integration, 100-user resource/disk acceptance or GO.\n05/12 08:02 CET: fresh authorized read-only installed archive metadata 3cc0c7be (#232), six cursor pages/60 distinct observed watch IDs (19 holding exits, 41 candidate entries; all 41 DEGRADED/NO_DATA, 20 REVIEW_DUE/21 CURRENT); open_sessions_complete=false even at terminal cursor, not a transactional census. Fresh heartbeat/supervisor running. #268/7433838201. Weekend closed-market context; comparison to 03/12 57 observed is not causal rotation proof. No 2.0 integration or 100-owner/hosting acceptance.",
+          "owner_role": "motor",
+          "updated_at": "2026-12-05T07:02:35Z"
         },
         {
           "id": "tenants",
@@ -139,7 +140,7 @@
           "owner_role": "motor"
         }
       ],
-      "updated_at": "2026-12-05T04:33:00Z"
+      "updated_at": "2026-12-05T07:02:35Z"
     },
     {
       "id": "resources",
