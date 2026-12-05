@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release": "ESCAPE 2.0 · samlet release",
-  "updated_at": "2026-12-05T04:04:11Z",
+  "updated_at": "2026-12-05T04:33:00Z",
   "milestones": [
     {
       "id": "stabilization",
@@ -127,9 +127,9 @@
           "id": "tenants",
           "title": "Belastningstest med 100 brugere",
           "status": "pending",
-          "evidence": "Udestår.\n03/12: exact #420 1583983683, hotwatch_engine.py 4ca71f0c, native isolated SQLite guard reproduction 6/6 PASS: 1/10/100 owners x20 protected holdings accepted 20/60/60, rejected 0/140/1940 (fixture no eligible entry to evict). Global count also includes test sessions; terminal rows excluded. #273 comment 7387687427. Existing global cap remains a blocker for separate shared entry pool/private exit admission; not a full app or hosting benchmark, no verified goal. Separate fair capacity and common-SHA 100-owner proof still required.\n04/12: #268/7403610323 exact #420 1583983683, hotwatch_service.py d6d00603; native isolated SQLite 6/6 PASS, 200 result comparisons across 100 synthetic owners, both query variants; malformed foreign-owner/test-mode report links can enter discovery or hide own latest report, corrected scoped joins and reset cutoff verified. No actual disclosure, full app or hosting acceptance. Full native discovery regression and common SHA integration still required.",
+          "evidence": "Udestår.\n03/12: exact #420 1583983683, hotwatch_engine.py 4ca71f0c, native isolated SQLite guard reproduction 6/6 PASS: 1/10/100 owners x20 protected holdings accepted 20/60/60, rejected 0/140/1940 (fixture no eligible entry to evict). Global count also includes test sessions; terminal rows excluded. #273 comment 7387687427. Existing global cap remains a blocker for separate shared entry pool/private exit admission; not a full app or hosting benchmark, no verified goal. Separate fair capacity and common-SHA 100-owner proof still required.\n04/12: #268/7403610323 exact #420 1583983683, hotwatch_service.py d6d00603; native isolated SQLite 6/6 PASS, 200 result comparisons across 100 synthetic owners, both query variants; malformed foreign-owner/test-mode report links can enter discovery or hide own latest report, corrected scoped joins and reset cutoff verified. No actual disclosure, full app or hosting acceptance. Full native discovery regression and common SHA integration still required.\n05/12: #268/7431945859 exact #420 15839836, native isolated Python/SQLite 6/6 PASS using actual reassessment and stamp functions; direct reset-existence gate wrongly blocks valid new own candidates with malformed foreign/test old links. Scoped join fixes it, 200 old/new valid-case comparisons and 200 reset-set/existence checks across 100 synthetic owners PASS. Prior #268/7403610323 repair should be applied together, not duplicate. Full application admission, common-SHA integration and actual 100-user resource acceptance outstanding.",
           "owner_role": "data",
-          "updated_at": "2026-12-04T06:31:43Z"
+          "updated_at": "2026-12-05T04:33:00Z"
         },
         {
           "id": "integrate",
@@ -139,7 +139,7 @@
           "owner_role": "motor"
         }
       ],
-      "updated_at": "2026-12-03T18:06:05Z"
+      "updated_at": "2026-12-05T04:33:00Z"
     },
     {
       "id": "resources",
